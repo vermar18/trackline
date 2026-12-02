@@ -4,11 +4,17 @@ Trackline is a shared workspace for tracking features, fixes, bugs, and other pr
 
 Appearance automatically follows the system/browser light or dark preference until you use the sun/moon toggle in the header. Clicking it switches directly between light and dark; overrides are saved in the current browser. Both the sign-in screen and workspace support dark mode.
 
+Use the header hamburger button to hide or show the sidebar on desktop and give the board more room. On mobile it opens the navigation overlay; choosing a page, clicking outside, or pressing Escape closes it.
+
 Paste `https://`, `http://`, or `www.` links into descriptions and comments. Descriptions and comment drafts show a live clickable preview; posted comments keep their links clickable. Links open in a new tab. Text remains editable as plain text, and pasted HTML is displayed safely as text.
 
 A resolution is required for **In review** and **Done**, including subtasks. Moving a board card to either status without a resolution opens the item editor so you can enter one before saving.
 
 Board cards display due dates with **Overdue** and **Due today** labels. Cards in each status column show the earliest due dates first, followed by undated items. Use **All due dates** to filter overdue work, work due today, the next seven days, or items without a due date. Urgency filters exclude completed items and use your browser's local date.
+
+Items and subtasks automatically appear in **Archive** after seven full days in **Done**. They leave Board, All work, and overview totals, while all descriptions, attachments, discussion, and history remain available. The Archive sidebar view supports search and project/assignee filters and shows completion dates. Open an archived item and change its status to reopen it; marking it Done again starts a new seven-day period. Comments and other edits do not restart the completion clock.
+
+Archive eligibility is evaluated by the backend whenever items load, including regular workspace refreshes, so Amplify does not need a scheduler, Lambda, or API Gateway. Apply `npm run db:deploy` before deploying this version. Migration `20261203000100_completion_archive` adds completion timestamps and recovers the last recorded Done transition for existing completed items, falling back to their last update when transition history is unavailable.
 
 Open a saved item and use **Subtasks → Add subtask** to split work across assignees. Each subtask has its own status, priority, due date, description, resolution, and activity history. Click a subtask inside its parent to edit it. Subtasks also appear in All work and on the board, labelled with their parent reference; parents show completion counts.
 

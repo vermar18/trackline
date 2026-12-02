@@ -32,7 +32,7 @@
     </div>
   </main>
   <div class="shell" id="workspace" hidden>
-    <aside class="sidebar" aria-label="Workspace navigation">
+    <aside class="sidebar" id="workspace-sidebar" aria-label="Workspace navigation">
       <a class="brand" href="#overview"><span class="brand-mark" data-icon="layers"></span><span>Trackline<small>PROJECT WORKSPACE</small></span></a>
       <nav>
         <p class="nav-label">WORKSPACE</p>
@@ -49,7 +49,7 @@
     </aside>
     <div class="main-shell">
       <header class="topbar">
-        <button class="icon-button mobile-menu" id="menu" aria-label="Open navigation" aria-expanded="false"><span data-icon="menu"></span></button>
+        <button type="button" class="icon-button sidebar-toggle" id="menu" aria-label="Hide sidebar" aria-controls="workspace-sidebar" aria-expanded="true"><span data-icon="menu"></span></button>
         <div class="breadcrumb"><span>Workspace</span><span data-icon="chevron"></span><b id="crumb">Overview</b></div>
         <div class="top-actions">
           <button type="button" class="button secondary theme-toggle" id="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false" title="Switch theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"></svg></button>

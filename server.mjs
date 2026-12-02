@@ -121,7 +121,12 @@ async function readJSON(request) {
   try { return JSON.parse(Buffer.concat(chunks)) } catch { bad('Invalid JSON.') }
 }
 
-export async function readTicket(db, id) {
+export function isArchived(item, at = new Date()) {
+  return item.status === 'Done' && !!item.completed_at &&
+    Date.parse(item.completed_at) <= at.getTime() - 7 * 24 * 60 * 60 * 1000
+}
+
+export async function readTicket(db, id, at = new Date()) {
   // A single statement gives the ticket, timeline and attachment metadata one snapshot.
   const ticket = await db.one(`
     SELECT items.*,
@@ -153,24 +158,25 @@ export async function readTicket(db, id) {
   ticket.images.sort((left, right) => left.id - right.id)
   ticket.subtasks.sort((left, right) => left.id - right.id)
   ticket.dependencyIds.sort((left, right) => left - right)
+  ticket.archived = isArchived(ticket, at)
   return ticket
 }
 
-export function createRequestHandler(db, { origin } = {}) {
-  const now = () => new Date().toISOString()
+export function createRequestHandler(db, { origin, clock = () => new Date() } = {}) {
+  const now = () => clock().toISOString()
   const requireProject = async (connection, name) =>
     (await connection.one('SELECT name FROM projects WHERE name=?', [name]))?.name ??
       bad('Select an existing project. Ask your super admin to create it if needed.')
   const log = (connection, id, kind, actor, body, minutes = 0, at = now()) =>
     connection.execute('INSERT INTO events(item_id,kind,actor,body,minutes,at) VALUES(?,?,?,?,?,?)', [id, kind, actor, body, minutes, at])
   const add = async (connection, item, actor, kind = 'Created', at = now()) => {
-    const { id } = await connection.item.create({ data: { ...item, created: at, updated: at }, select: { id: true } })
+    const { id } = await connection.item.create({ data: { ...item, completed_at: item.status === 'Done' ? at : null, created: at, updated: at }, select: { id: true } })
     await log(connection, id, kind, actor, kind === 'Imported' ? 'Imported from CSV' : 'Created this work item', 0, at)
     return id
   }
   const get = async (connection, id, lock = false) =>
     (await connection.one('SELECT * FROM items WHERE id=?' + (lock ? ' FOR UPDATE' : ''), [id])) ?? bad('Work item not found.', 404)
-  const detail = (connection, id) => readTicket(connection, id)
+  const detail = (connection, id) => readTicket(connection, id, clock())
   const dependencyIds = value => {
     if (!Array.isArray(value) || value.length > 100 ||
       value.some(id => !Number.isSafeInteger(id) || id < 1 || id > 4294967295)) bad('Choose valid subtask dependencies.')
@@ -313,7 +319,7 @@ export function createRequestHandler(db, { origin } = {}) {
           auth.members(),
           db.query('SELECT name FROM projects ORDER BY name'),
         ])
-        return send(200, { items, activity, members, projects: projects.map(project => project.name) })
+        return send(200, { items: items.map(item => ({ ...item, archived: isArchived(item, clock()) })), activity, members, projects: projects.map(project => project.name) })
       }
       if (method === 'POST' && pathname === '/api/items') {
         const item = itemFields(value)
@@ -371,7 +377,7 @@ export function createRequestHandler(db, { origin } = {}) {
       if (!match) bad('Page not found.', 404)
       const id = Number(match[1])
       if (!Number.isSafeInteger(id) || id > 4294967295) bad('Work item not found.', 404)
-      if (method === 'GET' && !match[2]) return send(200, await readTicket(db, id))
+      if (method === 'GET' && !match[2]) return send(200, await readTicket(db, id, clock()))
       if (method === 'PATCH' && match[2] === '/status' && url.searchParams.get('summary') === '1') {
         return send(200, await db.transaction(async connection => {
           const current = await get(connection, id, true)
@@ -380,9 +386,10 @@ export function createRequestHandler(db, { origin } = {}) {
           requireResolution(value.status, current.resolution)
           if (value.status === current.status) return current
           const updated = now()
-          await connection.execute('UPDATE items SET status=?,updated=?,version=version+1 WHERE id=?', [value.status, updated, id])
+          const completed_at = value.status === 'Done' ? updated : null
+          await connection.execute('UPDATE items SET status=?,completed_at=?,updated=?,version=version+1 WHERE id=?', [value.status, completed_at, updated, id])
           await log(connection, id, 'Updated', actor, `Status: ${current.status} → ${value.status}`, 0, updated)
-          return { ...current, status: value.status, updated, version: current.version + 1 }
+          return { ...current, status: value.status, completed_at, archived: false, updated, version: current.version + 1 }
         }))
       }
       if (method === 'PATCH' && match[2] !== '/events') {
@@ -428,8 +435,10 @@ export function createRequestHandler(db, { origin } = {}) {
             })
             if (imagesChanged) changes.push('Images: updated description images')
             if (dependenciesChanged) changes.push('Updated subtask dependencies')
-            await connection.execute(`UPDATE items SET ${columns.map(key => `${key}=?`).join(',')},updated=?,version=version+1 WHERE id=?`,
-              [...columns.map(key => item[key]), now(), id])
+            const at = now()
+            const completed_at = item.status === 'Done' ? (current.status === 'Done' ? current.completed_at || at : at) : null
+            await connection.execute(`UPDATE items SET ${columns.map(key => `${key}=?`).join(',')},completed_at=?,updated=?,version=version+1 WHERE id=?`,
+              [...columns.map(key => item[key]), completed_at, at, id])
             await log(connection, id, 'Updated', actor, changes.join('\n'))
           } else if (imagesChanged) {
             await connection.execute('UPDATE items SET updated=?,version=version+1 WHERE id=?', [now(), id])

@@ -46,6 +46,7 @@ model Item {
   resolution  String @db.Text
   created     String @db.Char(24)
   updated     String @db.Char(24)
+  completed_at String? @db.Char(24)
   version     Int         @default(1) @db.UnsignedInt
   events      Event[]
   images      ItemImage[]

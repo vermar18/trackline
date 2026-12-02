@@ -6,6 +6,7 @@ const icons = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   board: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16"/>',
+  archive: '<rect x="3" y="3" width="18" height="4" rx="1"/><path d="M5 7v13h14V7m-10 4h6"/>',
   activity: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   upload: '<path d="M12 16V4m-4 4 4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
@@ -34,7 +35,7 @@ const $ = selector => document.querySelector(selector)
 const statuses = ['To do', 'In progress', 'Blocked', 'In review', 'Done']
 const types = ['Feature', 'Bug', 'Fix', 'Task']
 const priorities = ['Low', 'Medium', 'High', 'Urgent']
-const nav = [['overview', 'Overview', 'grid'], ['work', 'All work', 'list'], ['board', 'Board', 'board'], ['activity', 'Activity', 'activity'], ['team', 'Team members', 'users']]
+const nav = [['overview', 'Overview', 'grid'], ['work', 'All work', 'list'], ['board', 'Board', 'board'], ['archive', 'Archive', 'archive'], ['activity', 'Activity', 'activity'], ['team', 'Team members', 'users']]
 const fields = ['title','type','project','owner','status','priority','due','description','resolution']
 const workspace = { items: [], activity: [], members: [], projects: [] }
 let session
@@ -234,6 +235,7 @@ function routeTo(next, values = {}, replace = false) {
 function filteredItems() {
   const query = filters.search.toLowerCase().trim()
   return workspace.items.filter(item =>
+    (view === 'archive' ? item.archived : !item.archived) &&
     (!filters.project || projectMatches(item.project, filters.project)) &&
     (!filters.status || item.status === filters.status) &&
     (!filters.type || item.type === filters.type) &&
@@ -257,8 +259,8 @@ function heading(title, description, action = '', label = '') {
 }
 function table(items) {
   if (!items.length) return empty('No work items match this view.')
-  return `<div class="table-wrap"><table class="work-table"><thead><tr><th>Work item</th><th>Project</th><th>Status</th><th>Priority</th><th>Assignee</th><th>Due date</th></tr></thead><tbody>${items.map(item =>
-    `<tr><td><button class="item-link" data-id="${item.id}">${typeIcon(item.type)}<span>${esc(item.title)}<small>${ref(item.id)} · ${item.type}</small>${subtaskContext(item)}</span></button></td><td><span class="inline-owner"><span class="project-dot ${color(item.project)}"></span>${esc(item.project)}</span></td><td>${statusPill(item.status)}</td><td><span class="priority ${item.priority.toLowerCase()}">${item.priority}</span></td><td><span class="inline-owner">${item.owner ? avatar(item.owner) + esc(item.owner) : 'Unassigned'}</span></td><td class="${overdue(item) ? 'due-late' : ''}">${shortDate(item.due)}</td></tr>`).join('')}</tbody></table></div>`
+  return `<div class="table-wrap"><table class="work-table"><thead><tr><th>Work item</th><th>Project</th><th>Status</th><th>Priority</th><th>Assignee</th><th>${view === 'archive' ? 'Completed' : 'Due date'}</th></tr></thead><tbody>${items.map(item =>
+    `<tr><td><button class="item-link" data-id="${item.id}">${typeIcon(item.type)}<span>${esc(item.title)}<small>${ref(item.id)} · ${item.type}</small>${subtaskContext(item)}</span></button></td><td><span class="inline-owner"><span class="project-dot ${color(item.project)}"></span>${esc(item.project)}</span></td><td>${statusPill(item.status)}</td><td><span class="priority ${item.priority.toLowerCase()}">${item.priority}</span></td><td><span class="inline-owner">${item.owner ? avatar(item.owner) + esc(item.owner) : 'Unassigned'}</span></td><td class="${overdue(item) ? 'due-late' : ''}">${view === 'archive' ? timestamp(item.completed_at) : shortDate(item.due)}</td></tr>`).join('')}</tbody></table></div>`
 }
 function attentionRow(item) {
   const reasons = []
@@ -311,10 +313,10 @@ function board(items) {
 }
 function work() {
   const items = filteredItems()
-  return heading(filters.project || (view === 'board' ? 'Work board' : 'All work'),
-    `${items.length} ${items.length === 1 ? 'item' : 'items'}${filters.search ? ' matching “' + esc(filters.search) + '”' : ''}`,
+  return heading(filters.project || (view === 'archive' ? 'Archive' : view === 'board' ? 'Work board' : 'All work'),
+    `${items.length} ${view === 'archive' ? 'archived ' : ''}${items.length === 1 ? 'item' : 'items'}${view === 'archive' ? ' · Done for at least 7 days. Open an item to review its history or change its status to reopen it.' : ''}${filters.search ? ' matching “' + esc(filters.search) + '”' : ''}`,
     `<button class="button secondary" data-action="export">${icon('download')} Export CSV</button>`) +
-    `<div class="work-toolbar">${filterSelect('project', 'All projects', projects())}${filterSelect('status', 'All statuses', statuses)}${filterSelect('type', 'All types', types)}${filterSelect('priority', 'All priorities', priorities)}${filterSelect('due', 'All due dates', dueFilters)}${filterSelect('owner', 'All assignees', [[':unassigned', 'Unassigned'], ...owners()])}${filters.focus ? `<button class="filter-chip" data-action="clear-focus" aria-label="Clear ${focusLabels[filters.focus]} filter">${focusLabels[filters.focus]}${icon('x')}</button>` : ''}</div>` +
+    `<div class="work-toolbar">${filterSelect('project', 'All projects', projects())}${filterSelect('status', 'All statuses', statuses)}${filterSelect('type', 'All types', types)}${filterSelect('priority', 'All priorities', priorities)}${view === 'archive' ? '' : filterSelect('due', 'All due dates', dueFilters)}${filterSelect('owner', 'All assignees', [[':unassigned', 'Unassigned'], ...owners()])}${filters.focus ? `<button class="filter-chip" data-action="clear-focus" aria-label="Clear ${focusLabels[filters.focus]} filter">${focusLabels[filters.focus]}${icon('x')}</button>` : ''}</div>` +
     (view === 'board' ? board(items) : `<section class="panel">${table(items)}</section>`)
 }
 function activity() {
@@ -490,6 +492,7 @@ function fillDrawer(item, redraw = false) {
   const assigneeChoices = [...new Set([...workspace.members, item.owner].filter(Boolean))]
     .sort((left, right) => left.localeCompare(right))
   dialog.innerHTML = `<div class="dialog-head"><div><h2 id="item-dialog-title">${existing ? esc(item.title) : 'New work item'}</h2><p>${existing ? ref(item.id) + ' · ' + esc(item.project) + (item.parent_id ? ' · Subtask of ' + ref(item.parent_id) : '') : 'Track a feature, bug, fix, or task.'}</p></div><button class="icon-button" data-action="close" aria-label="Close">${icon('x')}</button></div>
+    ${item.archived ? '<p class="archive-notice">Archived automatically after 7 days in Done. Change the status to reopen this item.</p>' : ''}
     <form id="item-form"><div class="fields">
       ${formField('Title', 'title', item.title, 'maxlength="180" required autofocus')}
       <label>Project<select name="project" required><option value="">Select a project</option>${projectChoices.map(name => option(name, item.project)).join('')}</select>
@@ -753,11 +756,27 @@ function download(name, csv) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 const headers = ['Title', 'Type', 'Project', 'Owner', 'Status', 'Priority', 'Due', 'Description', 'Resolution']
+const mobileNavigation = window.matchMedia('(max-width: 800px)')
+let desktopSidebarHidden = false
+function syncSidebar() {
+  const visible = mobileNavigation.matches ? $('.sidebar').classList.contains('open') : !desktopSidebarHidden
+  $('#workspace').classList.toggle('sidebar-collapsed', desktopSidebarHidden)
+  $('.sidebar').inert = !visible
+  $('#menu').setAttribute('aria-expanded', String(visible))
+  $('#menu').setAttribute('aria-label', visible ? 'Hide sidebar' : 'Show sidebar')
+  $('#menu').title = visible ? 'Hide sidebar' : 'Show sidebar'
+}
 function setMenu(open) {
   $('.sidebar').classList.toggle('open', open)
-  $('#menu').setAttribute('aria-expanded', String(open))
-  if (open) $('.brand').focus()
+  syncSidebar()
+  if (open && mobileNavigation.matches) $('.brand').focus()
 }
+function toggleSidebar() {
+  if (mobileNavigation.matches) return setMenu(!$('.sidebar').classList.contains('open'))
+  desktopSidebarHidden = !desktopSidebarHidden
+  syncSidebar()
+}
+mobileNavigation.addEventListener('change', () => { setMenu(false) })
 
 async function moveBoardItem(item, status) {
   if (!item || status === item.status || movingItems.has(item.id)) return
@@ -866,7 +885,7 @@ document.addEventListener('click', async event => {
   const button = event.target.closest('button')
   if ($('.sidebar').classList.contains('open') && !event.target.closest('.sidebar') && button?.id !== 'menu') setMenu(false)
   if (!button) return
-  if (button.id === 'menu') return setMenu(!$('.sidebar').classList.contains('open'))
+  if (button.id === 'menu') return toggleSidebar()
   if (button.dataset.view) { setMenu(false); return routeTo(button.dataset.view) }
   if ('project' in button.dataset) { setMenu(false); return routeTo('work', { project: button.dataset.project }) }
   if (button.dataset.id) {
@@ -1013,6 +1032,7 @@ document.addEventListener('keydown', event => {
 window.addEventListener('popstate', readRoute)
 window.addEventListener('hashchange', readRoute)
 staticIcons()
+syncSidebar()
 api('/api/session').then(showAccount).catch(error => {
   if (error.status === 401) showAccount()
   else $('#auth-status').textContent = error.message || 'Unable to reach Trackline. Reload the page to try again.'

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import test from 'node:test'
-import { createRequestHandler, readTicket, requireResolution } from './server.mjs'
+import { createRequestHandler, readTicket, requireResolution, isArchived } from './server.mjs'
 import { connectDatabase, mysqlConfig } from './database.mjs'
 import { createAuth } from './auth.mjs'
 import { encodeCSV, parseImport } from './public/csv.js'
@@ -59,13 +60,13 @@ async function testDatabase(t) {
   return { ...config, database }
 }
 
-async function start(config, { seed = true, signIn = true, publicOrigin, projectNames = ['Billing', 'Platform', 'Design'] } = {}) {
+async function start(config, { seed = true, signIn = true, publicOrigin, clock, projectNames = ['Billing', 'Platform', 'Design'] } = {}) {
   const db = connectDatabase(config)
   if (seed) {
     await createAuth(db).initializeAdmin(admin)
     await db.project.createMany({ data: projectNames.map(name => ({ name })) })
   }
-  const server = createServer(createRequestHandler(db, { origin: publicOrigin }))
+  const server = createServer(createRequestHandler(db, { origin: publicOrigin, clock }))
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const origin = `http://127.0.0.1:${server.address().port}`
@@ -95,6 +96,66 @@ async function start(config, { seed = true, signIn = true, publicOrigin, project
     await db.close()
   } }
 }
+
+test('archive migration recovers completion history and safely backfills legacy Done items', mysqlTests, async t => {
+  const config = await testDatabase(t)
+  const app = await start(config)
+  t.after(() => app.close())
+  const db = connectDatabase(config)
+  t.after(() => db.close())
+  const make = async (title, status) => (await app.request('/api/items', 'POST', { title, project: 'Billing', status, resolution: 'Verified' })).data
+  const recorded = await make('Recorded completion', 'Done')
+  const legacy = await make('Legacy completed item', 'Done')
+  const reopened = await make('Reopened item', 'In progress')
+  await db.execute("UPDATE items SET updated='2026-12-02T12:00:00.000Z'")
+  await db.execute('INSERT INTO events(item_id,kind,actor,body,minutes,at) VALUES(?,?,?,?,?,?)', [recorded.id, 'Updated', 'QA', 'Status: In review → Done', 0, '2026-11-20T12:00:00.000Z'])
+  await db.execute('INSERT INTO events(item_id,kind,actor,body,minutes,at) VALUES(?,?,?,?,?,?)', [recorded.id, 'Updated', 'QA', 'Status: In progress → Done', 0, '2026-11-25T12:00:00.000Z'])
+  await db.execute('INSERT INTO events(item_id,kind,actor,body,minutes,at) VALUES(?,?,?,?,?,?)', [recorded.id, 'Comment', 'QA', 'Status: In progress → Done', 0, '2026-12-01T12:00:00.000Z'])
+  await db.execute('ALTER TABLE items DROP COLUMN completed_at')
+  const sql = readFileSync(new URL('./prisma/migrations/20261203000100_completion_archive/migration.sql', import.meta.url), 'utf8').replace(/^--.*$/gm, '')
+  for (const statement of sql.split(';').filter(statement => statement.trim())) await db.execute(statement)
+  assert.equal((await db.one('SELECT completed_at FROM items WHERE id=?', [recorded.id])).completed_at, '2026-11-25T12:00:00.000Z')
+  assert.equal((await db.one('SELECT completed_at FROM items WHERE id=?', [legacy.id])).completed_at, '2026-12-02T12:00:00.000Z')
+  assert.equal((await db.one('SELECT completed_at FROM items WHERE id=?', [reopened.id])).completed_at, null)
+})
+
+test('Done items archive after seven days, preserve history and reopen with a fresh completion clock', mysqlTests, async t => {
+  const config = await testDatabase(t)
+  let time = new Date('2026-12-01T12:00:00.000Z')
+  const app = await start(config, { clock: () => time })
+  t.after(() => app.close())
+  const created = await app.request('/api/items', 'POST', { title: 'Archive lifecycle', project: 'Billing', resolution: 'Verified' })
+  const path = '/api/items/' + created.data.id
+  assert.equal(created.data.completed_at, null)
+  const done = await app.request(path + '/status?summary=1', 'PATCH', { status: 'Done', version: created.data.version })
+  assert.equal(done.status, 200)
+  assert.equal(done.data.completed_at, time.toISOString())
+  time = new Date('2026-12-07T12:00:00.000Z')
+  assert.equal((await app.request(path + '/events', 'POST', { kind: 'Comment', body: 'Follow-up after completion' })).status, 201)
+  assert.equal((await app.request(path)).data.archived, false)
+  time = new Date('2026-12-08T12:00:00.000Z')
+  const archived = (await app.request(path)).data
+  assert.equal(archived.archived, true)
+  assert.equal(archived.completed_at, done.data.completed_at)
+  assert.ok(archived.events.some(event => event.body === 'Follow-up after completion'))
+  assert.equal((await app.request('/api/workspace')).data.items.find(item => item.id === archived.id).archived, true)
+  const reopened = await app.request(path + '/status?summary=1', 'PATCH', { status: 'In progress', version: archived.version })
+  assert.equal(reopened.status, 200)
+  assert.equal(reopened.data.completed_at, null)
+  assert.equal(reopened.data.archived, false)
+  const finishedAgain = await app.request(path, 'PATCH', { ...reopened.data, status: 'Done' })
+  assert.equal(finishedAgain.status, 200)
+  assert.equal(finishedAgain.data.completed_at, time.toISOString())
+  assert.equal(finishedAgain.data.archived, false)
+  time = new Date('2026-12-09T12:00:00.000Z')
+  const edited = await app.request(path, 'PATCH', { ...finishedAgain.data, description: 'Added final notes' })
+  assert.equal(edited.status, 200)
+  assert.equal(edited.data.completed_at, finishedAgain.data.completed_at)
+  const createdDone = await app.request('/api/items', 'POST', { title: 'Created done', project: 'Billing', status: 'Done', resolution: 'Verified' })
+  assert.equal(createdDone.status, 201)
+  assert.equal(createdDone.data.completed_at, time.toISOString())
+  assert.equal(createdDone.data.archived, false)
+})
 
 test('subtasks preserve assignment, dependencies and independent progress', mysqlTests, async t => {
   const config = await testDatabase(t)

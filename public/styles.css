@@ -104,3 +104,5 @@ dialog{color:#252537;border:0;padding:0;background:#fff;box-shadow:0 20px 80px #
 :root[data-theme=dark] .board-due.no-date{background:transparent;color:var(--muted)}
 @media(max-width:560px){.search input{width:clamp(58px,20vw,112px)}}
 @media(max-width:400px){.top-actions>[data-action=create] span:last-child{display:none}}
+.archive-notice{margin:16px 22px 0;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--purple-light);color:var(--purple);font-size:13px;line-height:1.5}
+.topbar{justify-content:flex-start}.top-actions{margin-left:auto}.sidebar-toggle{display:grid}@media(min-width:801px){.shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr)}.shell.sidebar-collapsed>.sidebar{display:none}}
