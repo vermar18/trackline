@@ -15,6 +15,7 @@ const assets = new Map([
   ['/app.js', ['app.js', 'text/javascript']],
   ['/csv.js', ['csv.js', 'text/javascript']],
   ['/links.js', ['links.js', 'text/javascript']],
+  ['/theme.js', ['theme.js', 'text/javascript']],
 ])
 
 function bad(message, status = 400) {

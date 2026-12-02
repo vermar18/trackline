@@ -39,7 +39,7 @@ const fields = ['title','type','project','owner','status','priority','due','desc
 const workspace = { items: [], activity: [], members: [], projects: [] }
 let session
 let team = null
-const filters = { search: '', project: '', status: '', type: '', owner: '', priority: '', focus: '' }
+const filters = { search: '', project: '', status: '', type: '', owner: '', priority: '', focus: '', due: '' }
 let view = 'overview'
 let toastTimer, openRequest = 0, workspaceRequest = 0
 let lastWorkspace = ''
@@ -180,6 +180,24 @@ function localDay(date = new Date()) {
 const shortDate = value => value ? new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(new Date(value + 'T12:00:00')) : '—'
 const timestamp = value => new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value))
 const overdue = item => item.status !== 'Done' && !!item.due && item.due < localDay()
+const dueFilters = [['overdue', 'Overdue'], ['today', 'Due today'], ['upcoming', 'Due next 7 days'], ['none', 'No due date']]
+function matchesDue(item, filter, today = localDay()) {
+  if (!filter) return true
+  if (filter === 'none') return !item.due
+  if (item.status === 'Done' || !item.due) return false
+  if (filter === 'overdue') return item.due < today
+  if (filter === 'today') return item.due === today
+  const nextWeek = new Date(today + 'T12:00:00')
+  nextWeek.setDate(nextWeek.getDate() + 7)
+  return filter === 'upcoming' && item.due > today && item.due <= localDay(nextWeek)
+}
+function boardDue(item) {
+  if (!item.due) return '<span class="board-due no-date">No due date</span>'
+  const late = overdue(item)
+  const today = item.status !== 'Done' && item.due === localDay()
+  const label = late ? 'Overdue · ' : today ? 'Due today · ' : 'Due '
+  return `<span class="board-due${late ? ' overdue' : today ? ' today' : ''}">${icon('clock')}<span>${label}<time datetime="${esc(item.due)}" title="${esc(item.due)}">${shortDate(item.due)}</time></span></span>`
+}
 const stale = item => item.status !== 'Done' && Date.now() - Date.parse(item.updated) >= 7 * 86400000
 const focusChecks = { active: item => ['In progress', 'In review'].includes(item.status), overdue, done: item => item.status === 'Done',
   attention: item => overdue(item) || stale(item) || item.status === 'Blocked' || (item.status !== 'Done' && !item.owner) }
@@ -201,6 +219,7 @@ function readRoute() {
   view = nav.some(([key]) => key === route) && (route !== 'team' || session.role === 'admin') ? route : 'overview'
   for (const key of Object.keys(filters)) filters[key] = params.get(key) || ''
   if (!Object.hasOwn(focusChecks, filters.focus)) filters.focus = ''
+  if (!dueFilters.some(([value]) => value === filters.due)) filters.due = ''
   $('#search').value = filters.search
   render()
   if (view === 'team' && team === null) loadTeam()
@@ -220,6 +239,7 @@ function filteredItems() {
     (!filters.type || item.type === filters.type) &&
     (!filters.owner || (filters.owner === ':unassigned' ? !item.owner : item.owner === filters.owner)) &&
     (!filters.priority || item.priority === filters.priority) &&
+    matchesDue(item, filters.due) &&
     (!filters.focus || focusChecks[filters.focus](item)) &&
     (!query || [ref(item.id), item.title, item.description, item.resolution, item.owner, item.project].some(value => value.toLowerCase().includes(query))))
 }
@@ -279,10 +299,10 @@ function filterSelect(key, title, values) {
 }
 function board(items) {
   return `<div class="board" aria-label="Work board">${statuses.map(status => {
-    const cards = items.filter(item => item.status === status)
+    const cards = items.filter(item => item.status === status).sort((a, b) => (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99'))
     return `<section class="board-col" data-board-status="${status}" aria-label="${status}"><header>${statusPill(status)}<b>${cards.length}</b></header>${cards.map(item => `
       <article class="board-card${movingItems.has(item.id) ? ' is-saving' : ''}" data-board-item="${item.id}" draggable="${!movingItems.has(item.id)}" aria-busy="${movingItems.has(item.id)}">
-        <button type="button" class="board-card-open" data-id="${item.id}" draggable="${!movingItems.has(item.id)}" ${movingItems.has(item.id) ? 'disabled' : ''}><span class="board-meta">${typeIcon(item.type)}<small>${movingItems.has(item.id) ? 'Saving…' : ref(item.id)}</small></span><strong>${esc(item.title)}</strong>${subtaskContext(item)}<span class="board-meta"><small>${esc(item.project)}</small>${item.owner ? avatar(item.owner) : '<small>Unassigned</small>'}</span></button>
+        <button type="button" class="board-card-open" data-id="${item.id}" draggable="${!movingItems.has(item.id)}" ${movingItems.has(item.id) ? 'disabled' : ''}><span class="board-meta">${typeIcon(item.type)}<small>${movingItems.has(item.id) ? 'Saving…' : ref(item.id)}</small></span><strong>${esc(item.title)}</strong>${subtaskContext(item)}${boardDue(item)}<span class="board-meta"><small>${esc(item.project)}</small>${item.owner ? avatar(item.owner) : '<small>Unassigned</small>'}</span></button>
         <select class="board-move" data-move-item="${item.id}" ${movingItems.has(item.id) ? 'disabled' : ''} aria-label="Move ${esc(item.title)} to another status">
           ${option('', '', 'Move to…')}${statuses.filter(next => next !== status).map(next => option(next)).join('')}
         </select>
@@ -294,7 +314,7 @@ function work() {
   return heading(filters.project || (view === 'board' ? 'Work board' : 'All work'),
     `${items.length} ${items.length === 1 ? 'item' : 'items'}${filters.search ? ' matching “' + esc(filters.search) + '”' : ''}`,
     `<button class="button secondary" data-action="export">${icon('download')} Export CSV</button>`) +
-    `<div class="work-toolbar">${filterSelect('project', 'All projects', projects())}${filterSelect('status', 'All statuses', statuses)}${filterSelect('type', 'All types', types)}${filterSelect('priority', 'All priorities', priorities)}${filterSelect('owner', 'All assignees', [[':unassigned', 'Unassigned'], ...owners()])}${filters.focus ? `<button class="filter-chip" data-action="clear-focus" aria-label="Clear ${focusLabels[filters.focus]} filter">${focusLabels[filters.focus]}${icon('x')}</button>` : ''}</div>` +
+    `<div class="work-toolbar">${filterSelect('project', 'All projects', projects())}${filterSelect('status', 'All statuses', statuses)}${filterSelect('type', 'All types', types)}${filterSelect('priority', 'All priorities', priorities)}${filterSelect('due', 'All due dates', dueFilters)}${filterSelect('owner', 'All assignees', [[':unassigned', 'Unassigned'], ...owners()])}${filters.focus ? `<button class="filter-chip" data-action="clear-focus" aria-label="Clear ${focusLabels[filters.focus]} filter">${focusLabels[filters.focus]}${icon('x')}</button>` : ''}</div>` +
     (view === 'board' ? board(items) : `<section class="panel">${table(items)}</section>`)
 }
 function activity() {

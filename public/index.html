@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#191a2b">
   <title>Trackline — Project workspace</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -51,8 +52,9 @@
         <button class="icon-button mobile-menu" id="menu" aria-label="Open navigation" aria-expanded="false"><span data-icon="menu"></span></button>
         <div class="breadcrumb"><span>Workspace</span><span data-icon="chevron"></span><b id="crumb">Overview</b></div>
         <div class="top-actions">
+          <button type="button" class="button secondary theme-toggle" id="theme-toggle" role="switch" aria-label="Dark theme" aria-checked="false" title="Switch theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"></svg></button>
           <label class="search"><span data-icon="search"></span><input type="search" id="search" placeholder="Search work items..." aria-label="Search work items"><kbd>/</kbd></label>
-          <button class="button primary" data-action="create"><span data-icon="plus"></span><span>New item</span></button>
+          <button class="button primary" data-action="create" aria-label="New item"><span data-icon="plus"></span><span>New item</span></button>
         </div>
       </header>
       <main id="main" aria-busy="true"><div class="loading">Loading workspace…</div></main>

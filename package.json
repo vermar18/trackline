@@ -11,7 +11,7 @@
     "init-admin": "node --env-file-if-exists=.env server.mjs --init-admin",
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
-    "build": "npm run db:generate && node --check server.mjs && node --check auth.mjs && node --check database.mjs && node --check amplify-server.mjs && node --check build-amplify.mjs && node --check public/app.js",
+    "build": "npm run db:generate && node --check server.mjs && node --check auth.mjs && node --check database.mjs && node --check amplify-server.mjs && node --check build-amplify.mjs && node --check public/app.js && node --check public/theme.js",
     "pretest": "npm run db:generate",
     "test": "node --test"
   },
