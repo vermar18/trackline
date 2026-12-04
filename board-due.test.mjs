@@ -56,3 +56,14 @@ test('board cards show due dates and urgency, ordered earliest first with undate
   assert.doesNotMatch(state.boardDue({ due: '2026-12-01', status: 'Done' }), /Overdue|Due today/)
   assert.deepEqual(items.map(item => item.id), [3, 4, 2, 1])
 })
+
+test('review cards show the waiting period independently of due dates or later updates', () => {
+  const state = context()
+  const item = { status: 'In review', review_since: '2026-11-29T12:00:00', updated: '2026-12-02T10:00:00', due: '' }
+  assert.match(state.boardReviewDue(item), /Review due since Nov 29 · 3 days/)
+  assert.match(state.boardReviewDue({ ...item, review_since: '2026-12-01T12:00:00' }), /1 day</)
+  assert.match(state.boardReviewDue({ ...item, review_since: '2026-12-02T12:00:00' }), /Review due since today/)
+  assert.equal(state.boardReviewDue({ ...item, status: 'Done' }), '')
+  assert.equal(state.boardReviewDue({ ...item, review_since: 'invalid' }), '')
+  assert.equal(state.boardReviewDue({ ...item, review_since: null }), '')
+})

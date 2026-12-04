@@ -333,6 +333,8 @@ test('projects are managed centrally and board status moves preserve ticket deta
   const reviewed = await app.request(path, 'PATCH', { ...compact.data, status: 'In review', resolution: 'Ready for verification' })
   assert.equal(reviewed.status, 200)
   assert.equal(reviewed.data.status, 'In review')
+  assert.equal(reviewed.data.review_since, reviewed.data.updated)
+  assert.equal((await app.request('/api/workspace')).data.items.find(item => item.id === reviewed.data.id).review_since, reviewed.data.review_since)
   assert.equal((await app.request(path, 'PATCH', { ...reviewed.data, status: 'Done', resolution: 'Verified' })).status, 200)
 })
 

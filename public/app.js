@@ -199,6 +199,15 @@ function boardDue(item) {
   const label = late ? 'Overdue · ' : today ? 'Due today · ' : 'Due '
   return `<span class="board-due${late ? ' overdue' : today ? ' today' : ''}">${icon('clock')}<span>${label}<time datetime="${esc(item.due)}" title="${esc(item.due)}">${shortDate(item.due)}</time></span></span>`
 }
+function boardReviewDue(item) {
+  if (item.status !== 'In review' || !item.review_since) return ''
+  const since = new Date(item.review_since)
+  if (Number.isNaN(since.getTime())) return ''
+  const day = localDay(since)
+  const days = Math.max(0, Math.round((Date.parse(localDay() + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000))
+  const label = days === 0 ? 'Review due since today' : `Review due since ${shortDate(day)} · ${days} ${days === 1 ? 'day' : 'days'}`
+  return `<span class="board-due review-due" title="${esc('Waiting for review since ' + timestamp(item.review_since))}">${icon('clock')}<span>${label}</span></span>`
+}
 const stale = item => item.status !== 'Done' && Date.now() - Date.parse(item.updated) >= 7 * 86400000
 const focusChecks = { active: item => ['In progress', 'In review'].includes(item.status), overdue, done: item => item.status === 'Done',
   attention: item => overdue(item) || stale(item) || item.status === 'Blocked' || (item.status !== 'Done' && !item.owner) }
@@ -304,7 +313,7 @@ function board(items) {
     const cards = items.filter(item => item.status === status).sort((a, b) => (a.due || '9999-99-99').localeCompare(b.due || '9999-99-99'))
     return `<section class="board-col" data-board-status="${status}" aria-label="${status}"><header>${statusPill(status)}<b>${cards.length}</b></header>${cards.map(item => `
       <article class="board-card${movingItems.has(item.id) ? ' is-saving' : ''}" data-board-item="${item.id}" draggable="${!movingItems.has(item.id)}" aria-busy="${movingItems.has(item.id)}">
-        <button type="button" class="board-card-open" data-id="${item.id}" draggable="${!movingItems.has(item.id)}" ${movingItems.has(item.id) ? 'disabled' : ''}><span class="board-meta">${typeIcon(item.type)}<small>${movingItems.has(item.id) ? 'Saving…' : ref(item.id)}</small></span><strong>${esc(item.title)}</strong>${subtaskContext(item)}${boardDue(item)}<span class="board-meta"><small>${esc(item.project)}</small>${item.owner ? avatar(item.owner) : '<small>Unassigned</small>'}</span></button>
+        <button type="button" class="board-card-open" data-id="${item.id}" draggable="${!movingItems.has(item.id)}" ${movingItems.has(item.id) ? 'disabled' : ''}><span class="board-meta">${typeIcon(item.type)}<small>${movingItems.has(item.id) ? 'Saving…' : ref(item.id)}</small></span><strong>${esc(item.title)}</strong>${subtaskContext(item)}${boardDue(item)}${boardReviewDue(item)}<span class="board-meta"><small>${esc(item.project)}</small>${item.owner ? avatar(item.owner) : '<small>Unassigned</small>'}</span></button>
         <select class="board-move" data-move-item="${item.id}" ${movingItems.has(item.id) ? 'disabled' : ''} aria-label="Move ${esc(item.title)} to another status">
           ${option('', '', 'Move to…')}${statuses.filter(next => next !== status).map(next => option(next)).join('')}
         </select>
@@ -795,7 +804,7 @@ async function moveBoardItem(item, status) {
       $('#item-form').elements.resolution.focus()
       return
     }
-    Object.assign(item, { status, updated: new Date().toISOString() })
+    Object.assign(item, { status, updated: new Date().toISOString(), review_since: status === 'In review' ? new Date().toISOString() : null })
     optimistic = true
     render()
     const saved = await api(`/api/items/${item.id}/status?summary=1`, 'PATCH', { status, version: before.version })

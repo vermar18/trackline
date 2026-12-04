@@ -106,3 +106,4 @@ dialog{color:#252537;border:0;padding:0;background:#fff;box-shadow:0 20px 80px #
 @media(max-width:400px){.top-actions>[data-action=create] span:last-child{display:none}}
 .archive-notice{margin:16px 22px 0;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--purple-light);color:var(--purple);font-size:13px;line-height:1.5}
 .topbar{justify-content:flex-start}.top-actions{margin-left:auto}.sidebar-toggle{display:grid}@media(min-width:801px){.shell.sidebar-collapsed{grid-template-columns:minmax(0,1fr)}.shell.sidebar-collapsed>.sidebar{display:none}}
+.board-due.review-due{background:#f0eaff;color:#633cb1;line-height:1.5}:root[data-theme=dark] .board-due.review-due{background:#3b2b56;color:#d5b8ff}

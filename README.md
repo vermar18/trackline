@@ -12,6 +12,8 @@ A resolution is required for **In review** and **Done**, including subtasks. Mov
 
 Board cards display due dates with **Overdue** and **Due today** labels. Cards in each status column show the earliest due dates first, followed by undated items. Use **All due dates** to filter overdue work, work due today, the next seven days, or items without a due date. Urgency filters exclude completed items and use your browser's local date.
 
+In review cards also show **Review due since** with the date and number of calendar days waiting for review. This comes from the latest recorded transition into In review; comments and other edits do not reset it. Items created/imported in review use their creation date when no transition is recorded. Returning an item to review starts a new count.
+
 Items and subtasks automatically appear in **Archive** after seven full days in **Done**. They leave Board, All work, and overview totals, while all descriptions, attachments, discussion, and history remain available. The Archive sidebar view supports search and project/assignee filters and shows completion dates. Open an archived item and change its status to reopen it; marking it Done again starts a new seven-day period. Comments and other edits do not restart the completion clock.
 
 Archive eligibility is evaluated by the backend whenever items load, including regular workspace refreshes, so Amplify does not need a scheduler, Lambda, or API Gateway. Apply `npm run db:deploy` before deploying this version. Migration `20261203000100_completion_archive` adds completion timestamps and recovers the last recorded Done transition for existing completed items, falling back to their last update when transition history is unavailable.

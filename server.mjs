@@ -9,6 +9,13 @@ const statuses = ['To do', 'In progress', 'Blocked', 'In review', 'Done']
 const types = ['Feature', 'Bug', 'Fix', 'Task']
 const priorities = ['Low', 'Medium', 'High', 'Urgent']
 const columns = ['title', 'type', 'project', 'owner', 'status', 'priority', 'due', 'description', 'resolution', 'team']
+export const reviewTransitionPattern = '(^|\n)Status: (To do|In progress|Blocked|Done) → In review(\n|$)'
+export function reviewSince(item, events = []) {
+  if (item.status !== 'In review') return null
+  const transition = [...events].sort((a, b) => b.id - a.id).find(event =>
+    event.kind === 'Updated' && new RegExp(reviewTransitionPattern).test(event.body))
+  return transition?.at || item.created
+}
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/styles.css', ['styles.css', 'text/css']],
@@ -159,6 +166,7 @@ export async function readTicket(db, id, at = new Date()) {
   ticket.subtasks.sort((left, right) => left.id - right.id)
   ticket.dependencyIds.sort((left, right) => left - right)
   ticket.archived = isArchived(ticket, at)
+  ticket.review_since = reviewSince(ticket, ticket.events)
   return ticket
 }
 
@@ -314,7 +322,13 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
       }
       if (method === 'GET' && pathname === '/api/workspace') {
         const [items, activity, members, projects] = await Promise.all([
-          db.query('SELECT items.*, (SELECT COUNT(*) FROM items child WHERE child.parent_id=items.id) AS subtask_count, (SELECT COUNT(*) FROM items child WHERE child.parent_id=items.id AND child.status=\'Done\') AS subtask_done FROM items ORDER BY updated DESC,id DESC'),
+          db.query(`SELECT items.*,
+            CASE WHEN items.status='In review' THEN COALESCE(
+              (SELECT MAX(at) FROM events WHERE events.item_id=items.id AND events.kind='Updated'
+                AND REGEXP_LIKE(events.body, ?, 'c')), items.created) ELSE NULL END AS review_since,
+            (SELECT COUNT(*) FROM items child WHERE child.parent_id=items.id) AS subtask_count,
+            (SELECT COUNT(*) FROM items child WHERE child.parent_id=items.id AND child.status='Done') AS subtask_done
+            FROM items ORDER BY updated DESC,id DESC`, [reviewTransitionPattern]),
           db.query('SELECT events.*, items.title FROM events JOIN items ON items.id=events.item_id ORDER BY at DESC, events.id DESC LIMIT 100'),
           auth.members(),
           db.query('SELECT name FROM projects ORDER BY name'),
@@ -389,7 +403,7 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
           const completed_at = value.status === 'Done' ? updated : null
           await connection.execute('UPDATE items SET status=?,completed_at=?,updated=?,version=version+1 WHERE id=?', [value.status, completed_at, updated, id])
           await log(connection, id, 'Updated', actor, `Status: ${current.status} → ${value.status}`, 0, updated)
-          return { ...current, status: value.status, completed_at, archived: false, updated, version: current.version + 1 }
+          return { ...current, status: value.status, completed_at, review_since: value.status === 'In review' ? updated : null, archived: false, updated, version: current.version + 1 }
         }))
       }
       if (method === 'PATCH' && match[2] !== '/events') {

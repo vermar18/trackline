@@ -12,7 +12,7 @@ function deferred() {
   return { promise, resolve, reject }
 }
 function boardState(api) {
-  const item = { id: 1, status: 'To do', version: 1, resolution: '', updated: '2026-11-18T00:00:00.000Z' }
+  const item = { id: 1, status: 'To do', version: 1, resolution: '', review_since: null, updated: '2026-11-18T00:00:00.000Z' }
   const renders = []
   const context = {
     api, item, renders, movingItems: new Set(), workspaceRequest: 0,
