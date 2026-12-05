@@ -110,6 +110,7 @@ model User {
   /// MySQL generates this value from role. The SQL migration owns the expression.
   admin_slot    Int?      @unique(map: "one_super_admin") @db.TinyInt
   sessions      Session[]
+  apiKeys       ApiKey[]
 
   @@map("users")
 }
@@ -123,6 +124,22 @@ model Session {
   @@index([username], map: "username")
   @@index([expires], map: "sessions_expiry")
   @@map("sessions")
+}
+
+model ApiKey {
+  id         Int @id @default(autoincrement()) @db.UnsignedInt
+  username   String @db.VarChar(64)
+  name       String @db.VarChar(80)
+  hash       String @unique(map: "api_keys_hash") @db.Char(64)
+  prefix     String @db.VarChar(12)
+  scope      String @db.VarChar(8)
+  created    String @db.Char(24)
+  expires    BigInt @db.UnsignedBigInt
+  revoked_at String? @db.Char(24)
+  user       User @relation(fields: [username], references: [username], onDelete: NoAction, onUpdate: NoAction, map: "api_keys_user_fk")
+
+  @@index([username, id], map: "api_keys_user")
+  @@map("api_keys")
 }
 
 model LoginAttempt {

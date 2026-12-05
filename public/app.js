@@ -35,7 +35,7 @@ const $ = selector => document.querySelector(selector)
 const statuses = ['To do', 'In progress', 'Blocked', 'In review', 'Done']
 const types = ['Feature', 'Bug', 'Fix', 'Task']
 const priorities = ['Low', 'Medium', 'High', 'Urgent']
-const nav = [['overview', 'Overview', 'grid'], ['work', 'All work', 'list'], ['board', 'Board', 'board'], ['archive', 'Archive', 'archive'], ['activity', 'Activity', 'activity'], ['team', 'Team members', 'users']]
+const nav = [['overview', 'Overview', 'grid'], ['work', 'All work', 'list'], ['board', 'Board', 'board'], ['archive', 'Archive', 'archive'], ['activity', 'Activity', 'activity'], ['api', 'API access', 'lock'], ['team', 'Team members', 'users']]
 const fields = ['title','type','project','owner','status','priority','due','description','resolution']
 const workspace = { items: [], activity: [], members: [], projects: [] }
 let session
@@ -356,6 +356,32 @@ async function loadTeam() {
     if (session) notify(error.message)
   }
 }
+function apiAccessPage() {
+  return heading('API access', 'Create keys for integrations that read and update your workspace.') +
+    `<div class="api-layout"><section class="panel"><div class="panel-head"><div><h2>Create an API key</h2><p>Keys act as your account. Only the key hash is stored.</p></div></div>
+    <form id="api-key-form"><div class="fields">${formField('Name', 'name', '', 'maxlength="80" required placeholder="For example, Reporting integration"')}
+      <label>Access<select name="scope"><option value="read">Read only</option><option value="write">Read and write</option></select></label>
+      <label>Expires in (days)<input type="number" name="expiresInDays" value="90" min="1" max="365" required></label>
+      </div><p class="form-error" role="alert"></p><div class="dialog-foot"><button class="button primary">Create key</button></div></form>
+      <div id="new-api-key" class="api-key-secret" hidden><strong>Copy your key now</strong><p>It will not be shown again after you leave this page.</p><label>New API key<input id="new-api-key-value" type="password" readonly autocomplete="off" spellcheck="false"></label><div class="api-key-actions"><button type="button" class="button secondary" data-action="copy-api-key">Copy key</button><button type="button" class="button secondary" data-action="dismiss-api-key">Dismiss</button></div></div>
+      </section><section class="panel"><div class="panel-head"><h2>Your API keys</h2><button type="button" class="text-button" data-action="refresh-api-keys">Refresh</button></div><div id="api-key-list">${empty('Loading keys…')}</div></section></div>
+      <section class="panel api-guide"><h2>Use your key</h2><p>Send <code>Authorization: Bearer YOUR_KEY</code> or <code>X-API-Key: YOUR_KEY</code> on HTTPS requests.</p><pre>GET ${esc(location.origin)}/api/items
+GET ${esc(location.origin)}/api/items/123
+POST ${esc(location.origin)}/api/items
+PATCH ${esc(location.origin)}/api/items/123
+GET ${esc(location.origin)}/api/options</pre><h3>Create an item</h3><p>All item fields from the frontend are supported. <code>assignedTo</code> is the Assignee display name; <code>attachments</code> holds images. Type values: ${types.map(esc).join(', ')}. Priority values: ${priorities.map(esc).join(', ')}.</p><pre>${esc(JSON.stringify({ title: 'Fix invoice totals', project: projects()[0] || 'Existing project name', type: 'Bug', assignedTo: '', team: '', status: 'To do', priority: 'High', dueDate: '2026-12-15', description: 'Describe the issue and include reference links.', resolution: '', attachments: [] }, null, 2))}</pre><p>Status values: ${statuses.map(esc).join(', ')}. In review and Done require a resolution. Use <code>GET /api/options</code> for current projects, assignees, valid field values and attachment rules. Each attachment accepts <code>filename</code>, <code>mimeType</code> and base64 <code>data</code>, or a staged upload reference.</p><details><summary>Optional attachment example</summary><pre>${esc(JSON.stringify({ attachments: [{ filename: 'screenshot.png', mimeType: 'image/png', data: 'BASE64_IMAGE_BYTES' }] }, null, 2))}</pre><p>Replace BASE64_IMAGE_BYTES with the file contents encoded as base64. Add this attachments array to the creation request above.</p></details><p>For updates, include the item’s current <code>version</code> along with the fields to change. A stale version returns HTTP 409. Read/write keys can also post comments and work logs. Key management and account administration require browser sign-in.</p><a class="button secondary" href="/openapi.json" target="_blank" rel="noopener noreferrer">OpenAPI specification</a></section>`
+}
+async function loadApiKeys() {
+  const account = session
+  try {
+    const keys = await api('/api/keys')
+    if (session !== account || !$('#api-key-list')) return
+    $('#api-key-list').innerHTML = keys.map(key => {
+      const active = !key.revoked_at && key.expires > Date.now()
+      return `<div class="api-key-row"><div><strong>${esc(key.name)}</strong><small>${esc(key.prefix)}… · ${key.scope === 'write' ? 'Read and write' : 'Read only'} · ${key.revoked_at ? 'Revoked' : active ? 'Expires' : 'Expired'} ${timestamp(key.revoked_at || new Date(key.expires).toISOString())}</small></div>${active ? `<button type="button" class="button secondary" data-action="revoke-api-key" data-key-id="${key.id}">Revoke</button>` : ''}</div>`
+    }).join('') || empty('No keys yet. Create one for your integration.')
+  } catch (error) { if ($('#api-key-list')) $('#api-key-list').textContent = error.message }
+}
 function render() {
   if (!session || $('#workspace').hidden) return
   if (draggedItem) {
@@ -369,11 +395,13 @@ function render() {
     return
   }
   if (view === 'team' && $('#member-form')) return
+  if (view === 'api' && $('#api-key-form')) return
   const scrollLeft = main.querySelector('.board')?.scrollLeft || 0
   const focus = document.activeElement
   const focusSelector = focus?.matches('[data-move-item]') ? `[data-move-item="${focus.dataset.moveItem}"]`
     : focus?.matches('.board-card-open') ? `.board-card-open[data-id="${focus.dataset.id}"]` : null
-  main.innerHTML = view === 'overview' ? overview() : view === 'activity' ? activity() : view === 'team' ? teamPage() : work()
+  main.innerHTML = view === 'overview' ? overview() : view === 'activity' ? activity() : view === 'team' ? teamPage() : view === 'api' ? apiAccessPage() : work()
+  if (view === 'api') void loadApiKeys()
   if (main.querySelector('.board')) main.querySelector('.board').scrollLeft = scrollLeft
   if (focusSelector) main.querySelector(focusSelector)?.focus({ preventScroll: true })
 }
@@ -919,6 +947,25 @@ document.addEventListener('click', async event => {
     return
   }
   switch (button.dataset.action) {
+    case 'refresh-api-keys': return loadApiKeys()
+    case 'revoke-api-key':
+      button.disabled = true
+      try {
+        await api(`/api/keys/${button.dataset.keyId}`, 'DELETE', {})
+        $('#new-api-key-value').value = ''
+        $('#new-api-key').hidden = true
+        notify('API key revoked')
+        await loadApiKeys()
+      } catch (error) { notify(error.message); button.disabled = false }
+      return
+    case 'copy-api-key':
+      try { await navigator.clipboard.writeText($('#new-api-key-value').value); notify('API key copied') }
+      catch { $('#new-api-key-value').focus(); $('#new-api-key-value').select(); notify('Select and copy the key from the field.') }
+      return
+    case 'dismiss-api-key':
+      $('#new-api-key-value').value = ''
+      $('#new-api-key').hidden = true
+      return
     case 'add-subtask': return editSubtask($('#item-dialog').ticket)
     case 'edit-subtask': return editSubtask($('#item-dialog').ticket, Number(button.dataset.subtaskId))
     case 'retry-workspace':
@@ -1014,6 +1061,20 @@ $('#password-form').addEventListener('submit', event => {
 })
 document.addEventListener('submit', event => {
   const form = event.target
+  if (form.id === 'api-key-form') {
+    event.preventDefault()
+    void submit(form, async () => {
+      const values = Object.fromEntries(new FormData(form))
+      values.expiresInDays = Number(values.expiresInDays)
+      const created = await api('/api/keys', 'POST', values)
+      if (!form.isConnected) return
+      $('#new-api-key-value').value = created.key
+      $('#new-api-key').hidden = false
+      form.reset()
+      await loadApiKeys()
+    })
+    return
+  }
   if (form.id !== 'member-form' && form.id !== 'reset-form') return
   event.preventDefault()
   submit(form, async () => {

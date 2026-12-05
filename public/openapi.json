@@ -1,0 +1,2004 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Trackline API",
+    "version": "1.0.0",
+    "description": "Use HTTPS and an expiring key created through browser sign-in. Write access includes read access. Partial updates require the current item version."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "BearerAuth": []
+    },
+    {
+      "ApiKeyAuth": []
+    }
+  ],
+  "paths": {
+    "/api/items": {
+      "get": {
+        "summary": "List item summaries",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 100
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "nextCursor from preceding page"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "exclude",
+                "include",
+                "only"
+              ],
+              "default": "exclude"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "parentId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Item"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create an item or subtask (write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "project"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 180
+                  },
+                  "project": {
+                    "type": "string",
+                    "maxLength": 180
+                  },
+                  "type": {
+                    "enum": [
+                      "Feature",
+                      "Bug",
+                      "Fix",
+                      "Task"
+                    ],
+                    "description": "Valid values match the frontend dropdown. Case-insensitive input."
+                  },
+                  "owner": {
+                    "type": "string",
+                    "description": "Member display name; empty means unassigned"
+                  },
+                  "team": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "status": {
+                    "enum": [
+                      "To do",
+                      "In progress",
+                      "Blocked",
+                      "In review",
+                      "Done"
+                    ],
+                    "description": "Valid values match the frontend dropdown. Case-insensitive input."
+                  },
+                  "priority": {
+                    "enum": [
+                      "Low",
+                      "Medium",
+                      "High",
+                      "Urgent"
+                    ],
+                    "description": "Valid values match the frontend dropdown. Case-insensitive input."
+                  },
+                  "due": {
+                    "type": "string",
+                    "description": "YYYY-MM-DD or empty string"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "resolution": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "dependencyIds": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "parentId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "images": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "filename",
+                            "mimeType",
+                            "data"
+                          ],
+                          "properties": {
+                            "filename": {
+                              "type": "string",
+                              "maxLength": 255
+                            },
+                            "mimeType": {
+                              "enum": [
+                                "image/png",
+                                "image/jpeg",
+                                "image/webp",
+                                "image/gif",
+                                "image/svg+xml"
+                              ]
+                            },
+                            "data": {
+                              "type": "string",
+                              "contentEncoding": "base64",
+                              "description": "Base64 image bytes; a data URL is also accepted."
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "uploadId",
+                            "parts",
+                            "filename",
+                            "mimeType"
+                          ],
+                          "properties": {
+                            "uploadId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "parts": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 26
+                            },
+                            "filename": {
+                              "type": "string"
+                            },
+                            "mimeType": {
+                              "enum": [
+                                "image/png",
+                                "image/jpeg",
+                                "image/webp",
+                                "image/gif",
+                                "image/svg+xml"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "description": "Optional images. Supply inline base64 data or completed staged upload references."
+                  },
+                  "assignedTo": {
+                    "type": "string",
+                    "title": "Assignee",
+                    "description": "Assignee display name. Alias for owner; AssignedTo and assignee are also accepted."
+                  },
+                  "AssignedTo": {
+                    "type": "string",
+                    "title": "Assignee",
+                    "description": "Alias for assignedTo / owner."
+                  },
+                  "assignee": {
+                    "type": "string",
+                    "title": "Assignee",
+                    "description": "Alias for assignedTo / owner."
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "title": "Due date",
+                    "description": "YYYY-MM-DD or empty. Alias for due."
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "filename",
+                            "mimeType",
+                            "data"
+                          ],
+                          "properties": {
+                            "filename": {
+                              "type": "string",
+                              "maxLength": 255
+                            },
+                            "mimeType": {
+                              "enum": [
+                                "image/png",
+                                "image/jpeg",
+                                "image/webp",
+                                "image/gif",
+                                "image/svg+xml"
+                              ]
+                            },
+                            "data": {
+                              "type": "string",
+                              "contentEncoding": "base64",
+                              "description": "Base64 image bytes; a data URL is also accepted."
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "uploadId",
+                            "parts",
+                            "filename",
+                            "mimeType"
+                          ],
+                          "properties": {
+                            "uploadId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "parts": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 26
+                            },
+                            "filename": {
+                              "type": "string"
+                            },
+                            "mimeType": {
+                              "enum": [
+                                "image/png",
+                                "image/jpeg",
+                                "image/webp",
+                                "image/gif",
+                                "image/svg+xml"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "description": "Optional images. Supply inline base64 data or completed staged upload references."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "examples": {
+                "allFrontendFields": {
+                  "summary": "All frontend creation fields",
+                  "value": {
+                    "title": "Fix invoice totals",
+                    "project": "Billing",
+                    "type": "Bug",
+                    "assignedTo": "Member display name",
+                    "team": "",
+                    "status": "To do",
+                    "priority": "High",
+                    "dueDate": "2026-12-15",
+                    "description": "Describe the issue and include reference links.",
+                    "resolution": "",
+                    "attachments": []
+                  }
+                },
+                "withAttachment": {
+                  "summary": "Include an image",
+                  "value": {
+                    "title": "Invoice screenshot",
+                    "project": "Billing",
+                    "type": "bug",
+                    "assignedTo": "Member display name",
+                    "attachments": [
+                      {
+                        "filename": "invoice.png",
+                        "mimeType": "image/png",
+                        "data": "BASE64_IMAGE_BYTES"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read details, activity, images and subtasks",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update selected fields (write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 180
+                  },
+                  "project": {
+                    "type": "string",
+                    "maxLength": 180
+                  },
+                  "type": {
+                    "enum": [
+                      "Feature",
+                      "Bug",
+                      "Fix",
+                      "Task"
+                    ],
+                    "description": "Valid values match the frontend dropdown. Case-insensitive input."
+                  },
+                  "owner": {
+                    "type": "string",
+                    "description": "Member display name; empty means unassigned"
+                  },
+                  "team": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "status": {
+                    "enum": [
+                      "To do",
+                      "In progress",
+                      "Blocked",
+                      "In review",
+                      "Done"
+                    ],
+                    "description": "Valid values match the frontend dropdown. Case-insensitive input."
+                  },
+                  "priority": {
+                    "enum": [
+                      "Low",
+                      "Medium",
+                      "High",
+                      "Urgent"
+                    ],
+                    "description": "Valid values match the frontend dropdown. Case-insensitive input."
+                  },
+                  "due": {
+                    "type": "string",
+                    "description": "YYYY-MM-DD or empty string"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "resolution": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "dependencyIds": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "update": {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "body"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "Comment",
+                          "Work log"
+                        ]
+                      },
+                      "body": {
+                        "type": "string",
+                        "maxLength": 10000
+                      },
+                      "minutes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      }
+                    }
+                  },
+                  "newImages": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "filename",
+                            "mimeType",
+                            "data"
+                          ],
+                          "properties": {
+                            "filename": {
+                              "type": "string",
+                              "maxLength": 255
+                            },
+                            "mimeType": {
+                              "enum": [
+                                "image/png",
+                                "image/jpeg",
+                                "image/webp",
+                                "image/gif",
+                                "image/svg+xml"
+                              ]
+                            },
+                            "data": {
+                              "type": "string",
+                              "contentEncoding": "base64",
+                              "description": "Base64 image bytes; a data URL is also accepted."
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "uploadId",
+                            "parts",
+                            "filename",
+                            "mimeType"
+                          ],
+                          "properties": {
+                            "uploadId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "parts": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 26
+                            },
+                            "filename": {
+                              "type": "string"
+                            },
+                            "mimeType": {
+                              "enum": [
+                                "image/png",
+                                "image/jpeg",
+                                "image/webp",
+                                "image/gif",
+                                "image/svg+xml"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "description": "Optional images. Supply inline base64 data or completed staged upload references."
+                  },
+                  "removedImageIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "assignedTo": {
+                    "type": "string",
+                    "title": "Assignee",
+                    "description": "Assignee display name. Alias for owner; AssignedTo and assignee are also accepted."
+                  },
+                  "AssignedTo": {
+                    "type": "string",
+                    "title": "Assignee",
+                    "description": "Alias for assignedTo / owner."
+                  },
+                  "assignee": {
+                    "type": "string",
+                    "title": "Assignee",
+                    "description": "Alias for assignedTo / owner."
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "title": "Due date",
+                    "description": "YYYY-MM-DD or empty. Alias for due."
+                  },
+                  "attachments": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "required": [
+                            "filename",
+                            "mimeType",
+                            "data"
+                          ],
+                          "properties": {
+                            "filename": {
+                              "type": "string",
+                              "maxLength": 255
+                            },
+                            "mimeType": {
+                              "enum": [
+                                "image/png",
+                                "image/jpeg",
+                                "image/webp",
+                                "image/gif",
+                                "image/svg+xml"
+                              ]
+                            },
+                            "data": {
+                              "type": "string",
+                              "contentEncoding": "base64",
+                              "description": "Base64 image bytes; a data URL is also accepted."
+                            }
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "uploadId",
+                            "parts",
+                            "filename",
+                            "mimeType"
+                          ],
+                          "properties": {
+                            "uploadId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "parts": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 26
+                            },
+                            "filename": {
+                              "type": "string"
+                            },
+                            "mimeType": {
+                              "enum": [
+                                "image/png",
+                                "image/jpeg",
+                                "image/webp",
+                                "image/gif",
+                                "image/svg+xml"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "description": "Optional images. Supply inline base64 data or completed staged upload references."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{id}/status": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "patch": {
+        "summary": "Change status (write)",
+        "description": "In review and Done need a resolution. PATCH the item to save resolution and status together.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version",
+                  "status"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "status": {
+                    "enum": [
+                      "To do",
+                      "In progress",
+                      "Blocked",
+                      "In review",
+                      "Done"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{id}/events": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "Add a comment or work log (write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "body"
+                ],
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "Comment",
+                      "Work log"
+                    ]
+                  },
+                  "body": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "summary": "List projects",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/members": {
+      "get": {
+        "summary": "List members",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/images/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read an image or a base64 chunk",
+        "parameters": [
+          {
+            "name": "part",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image bytes, or JSON {data: base64} when part is supplied"
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/uploads/{uploadId}/{part}": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "uploadId",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "in": "path",
+          "name": "part",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 25
+          }
+        }
+      ],
+      "put": {
+        "summary": "Stage a base64 image chunk (write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "data"
+                ],
+                "properties": {
+                  "data": {
+                    "type": "string",
+                    "maxLength": 524288
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Chunk staged"
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{id}/images/{imageId}": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        {
+          "in": "path",
+          "name": "imageId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "delete": {
+        "summary": "Remove an attachment (write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated item"
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid, revoked or expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict; fetch latest item and merge changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "JSON content type required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/options": {
+      "get": {
+        "summary": "Read frontend field options, assignees and attachment rules",
+        "responses": {
+          "200": {
+            "description": "Types, statuses, priorities, projects, assignees, field mapping and attachment rules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "types": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "statuses": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "priorities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "assignees": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "username": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "fields": {
+                      "type": "object"
+                    },
+                    "attachmentRules": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Trackline API key"
+      },
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "type": {
+            "enum": [
+              "Feature",
+              "Bug",
+              "Fix",
+              "Task"
+            ]
+          },
+          "owner": {
+            "type": "string",
+            "description": "Member display name; empty means unassigned"
+          },
+          "team": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "status": {
+            "enum": [
+              "To do",
+              "In progress",
+              "Blocked",
+              "In review",
+              "Done"
+            ]
+          },
+          "priority": {
+            "enum": [
+              "Low",
+              "Medium",
+              "High",
+              "Urgent"
+            ]
+          },
+          "due": {
+            "type": "string",
+            "description": "YYYY-MM-DD or empty string"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "resolution": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "dependencyIds": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "id": {
+            "type": "integer"
+          },
+          "parent_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "review_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "subtasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    }
+  }
+}

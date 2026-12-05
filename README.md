@@ -2,6 +2,10 @@
 
 Trackline is a shared workspace for tracking features, fixes, bugs, and other project actions. Its Node.js 24 backend uses Prisma Client and Prisma Migrate with MySQL 8.4. The same application serves the web interface and the API.
 
+For integrations, open **API access** to create expiring, revocable keys with read-only or read/write access. Authenticate with `Authorization: Bearer` or `X-API-Key`. The API supports listing, creating, reading, and partially updating items, plus comments, work logs, and subtasks. See [API documentation](API.md) and [OpenAPI](public/openapi.json). Apply `npm run db:deploy` for migration `20261204000100_api_keys` before deploying this version. No extra AWS services are needed.
+
+Creation supports every frontend item field, including `assignedTo`/`AssignedTo`, `attachments`, and `dueDate` aliases. Type, status, and priority accept case-insensitive dropdown values. Use `GET /api/options` for current field choices, projects, assignees, and image limits. Unknown fields or conflicting aliases return an explicit error rather than silently losing details.
+
 Appearance automatically follows the system/browser light or dark preference until you use the sun/moon toggle in the header. Clicking it switches directly between light and dark; overrides are saved in the current browser. Both the sign-in screen and workspace support dark mode.
 
 Use the header hamburger button to hide or show the sidebar on desktop and give the board more room. On mobile it opens the navigation overlay; choosing a page, clicking outside, or pressing Escape closes it.

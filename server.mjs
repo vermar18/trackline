@@ -2,6 +2,7 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import { createAuth } from './auth.mjs'
 import { connectDatabase, mysqlConfig } from './database.mjs'
 
@@ -10,6 +11,23 @@ const types = ['Feature', 'Bug', 'Fix', 'Task']
 const priorities = ['Low', 'Medium', 'High', 'Urgent']
 const columns = ['title', 'type', 'project', 'owner', 'status', 'priority', 'due', 'description', 'resolution', 'team']
 export const reviewTransitionPattern = '(^|\n)Status: (To do|In progress|Blocked|Done) → In review(\n|$)'
+const itemSummarySelect = `SELECT items.*,
+  CASE WHEN items.status='In review' THEN COALESCE(
+    (SELECT MAX(at) FROM events WHERE events.item_id=items.id AND events.kind='Updated'
+      AND REGEXP_LIKE(events.body, ?, 'c')), items.created) ELSE NULL END AS review_since,
+  (SELECT COUNT(*) FROM items child WHERE child.parent_id=items.id) AS subtask_count,
+  (SELECT COUNT(*) FROM items child WHERE child.parent_id=items.id AND child.status='Done') AS subtask_done
+  FROM items`
+export function apiRouteAllowed(method, path) {
+  return (method === 'GET' && ['/api/items', '/api/projects', '/api/members', '/api/options'].includes(path)) ||
+    (method === 'POST' && path === '/api/items') ||
+    (method === 'GET' && /^\/api\/items\/\d+$/.test(path)) ||
+    (method === 'PATCH' && /^\/api\/items\/\d+(\/status)?$/.test(path)) ||
+    (method === 'POST' && /^\/api\/items\/\d+\/events$/.test(path)) ||
+    (method === 'GET' && /^\/api\/images\/\d+$/.test(path)) ||
+    (method === 'DELETE' && /^\/api\/items\/\d+\/images\/\d+$/.test(path)) ||
+    (method === 'PUT' && /^\/api\/uploads\/[a-f0-9-]+\/\d+$/.test(path))
+}
 export function reviewSince(item, events = []) {
   if (item.status !== 'In review') return null
   const transition = [...events].sort((a, b) => b.id - a.id).find(event =>
@@ -23,6 +41,7 @@ const assets = new Map([
   ['/csv.js', ['csv.js', 'text/javascript']],
   ['/links.js', ['links.js', 'text/javascript']],
   ['/theme.js', ['theme.js', 'text/javascript']],
+  ['/openapi.json', ['openapi.json', 'application/json']],
 ])
 
 function bad(message, status = 400) {
@@ -33,6 +52,27 @@ function field(value, max = 10000) {
   if (value == null) return ''
   if (typeof value !== 'string' || value.length > max) bad(`Expected text of at most ${max} characters.`)
   return value.trim()
+}
+
+export function apiItemInput(value, update = false) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) bad('Expected a work item object.')
+  const input = { ...value }
+  const aliases = { assignedTo: 'owner', AssignedTo: 'owner', assignee: 'owner', dueDate: 'due', attachments: update ? 'newImages' : 'images' }
+  for (const [alias, name] of Object.entries(aliases)) {
+    if (!Object.hasOwn(input, alias)) continue
+    if (Object.hasOwn(input, name) && !isDeepStrictEqual(input[name], input[alias])) bad(`Use either ${alias} or ${name}, or provide matching values.`)
+    input[name] = input[alias]
+    delete input[alias]
+  }
+  const allowed = new Set([...columns, 'dependencyIds', ...(update ? ['version', 'newImages', 'images', 'removedImageIds', 'update'] : ['parentId', 'images'])])
+  for (const name of Object.keys(input)) if (!allowed.has(name)) bad(`Unsupported item field: ${name}. Use GET /api/options for supported fields and values.`)
+  for (const [name, choices] of [['type', types], ['status', statuses], ['priority', priorities]]) {
+    if (typeof input[name] !== 'string' || !input[name].trim()) continue
+    const choice = choices.find(choice => choice.toLowerCase() === input[name].trim().toLowerCase())
+    if (!choice) bad(`Choose ${name} from: ${choices.join(', ')}.`)
+    input[name] = choice
+  }
+  return input
 }
 
 export function requireResolution(status, resolution) {
@@ -235,9 +275,13 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
         response.writeHead(200, { 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-cache' })
         return response.end(readFileSync(new URL(`./public/${file}`, import.meta.url)))
       }
+      const keyBased = request.headers.authorization !== undefined || request.headers['x-api-key'] !== undefined
+      const apiUser = keyBased ? await auth.apiCurrent(request) : null
+      if (apiUser && !apiRouteAllowed(method, pathname)) bad('API keys can only access item, project and member integration endpoints.', 403)
+      if (apiUser && method !== 'GET' && apiUser.api_scope !== 'write') bad('This API key is read-only.', 403)
       if (method !== 'GET' && (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] || '') ||
-        !auth.sameOrigin(request))) bad('A same-origin JSON request is required.', 415)
-      const value = method === 'GET' ? undefined : await readJSON(request)
+        (!apiUser && !auth.sameOrigin(request)))) bad(apiUser ? 'Send an application/json request body.' : 'A same-origin JSON request is required.', 415)
+      let value = method === 'GET' ? undefined : await readJSON(request)
       if (method === 'GET' && pathname === '/api/health') {
         try {
           await db.one('SELECT 1')
@@ -251,7 +295,7 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
         await auth.logout(request, response)
         return send(200, {})
       }
-      const user = await auth.current(request)
+      const user = apiUser || await auth.current(request)
       if (!user) bad('Sign in with your Trackline account.', 401)
       const imageMatch = /^\/api\/images\/(\d+)$/.exec(pathname)
       if (method === 'GET' && imageMatch) {
@@ -278,6 +322,29 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
       if (method === 'GET' && pathname === '/api/session') return send(200, auth.profile(user))
       if (method === 'POST' && pathname === '/api/password') return send(200, await auth.changePassword(request, response, user, value))
       if (user.must_change) bad('Change your temporary password to open the workspace.', 403)
+      if (pathname === '/api/keys') {
+        if (method === 'GET') return send(200, await auth.listKeys(user))
+        if (method === 'POST') return send(201, await auth.addKey(user, value))
+        bad('Method not supported.', 405)
+      }
+      const keyMatch = /^\/api\/keys\/(\d+)$/.exec(pathname)
+      if (method === 'DELETE' && keyMatch) {
+        const keyId = Number(keyMatch[1])
+        if (!Number.isSafeInteger(keyId) || keyId < 1 || keyId > 4294967295) bad('API key not found.', 404)
+        await auth.revokeKey(user, keyId)
+        return send(200, {})
+      }
+      if (method === 'GET' && pathname === '/api/projects') return send(200, { projects: (await db.query('SELECT name FROM projects ORDER BY name')).map(project => project.name) })
+      if (method === 'GET' && pathname === '/api/members') return send(200, { members: await auth.members() })
+      if (method === 'GET' && pathname === '/api/options') {
+        const [projects, assignees] = await Promise.all([
+          db.query('SELECT name FROM projects ORDER BY name'),
+          db.query('SELECT username,name FROM users ORDER BY name'),
+        ])
+        return send(200, { types, statuses, priorities, projects: projects.map(project => project.name), assignees,
+          fields: { title: 'Title (required)', project: 'Project (required)', type: 'Type', assignedTo: 'Assignee display name (alias for owner)', team: 'Team', status: 'Status', priority: 'Priority', dueDate: 'Due date: YYYY-MM-DD (alias for due)', description: 'Description', resolution: 'Resolution (required for In review and Done)', attachments: 'Images (alias for images on create, newImages on update)', parentId: 'Parent item ID on create', dependencyIds: 'Sibling subtask IDs', version: 'Current item version (required on update)' },
+          attachmentRules: { mimeTypes: allowedMimeTypes, maxImages: 10, maxBytesPerImage: 10000000, inline: ['filename', 'mimeType', 'data'], uploaded: ['uploadId', 'parts', 'filename', 'mimeType'] } })
+      }
       if (pathname.startsWith('/api/users')) {
         if (user.role !== 'admin') bad('Super admin access is required.', 403)
         if (method === 'GET' && pathname === '/api/users') return send(200, await auth.list())
@@ -322,20 +389,43 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
       }
       if (method === 'GET' && pathname === '/api/workspace') {
         const [items, activity, members, projects] = await Promise.all([
-          db.query(`SELECT items.*,
-            CASE WHEN items.status='In review' THEN COALESCE(
-              (SELECT MAX(at) FROM events WHERE events.item_id=items.id AND events.kind='Updated'
-                AND REGEXP_LIKE(events.body, ?, 'c')), items.created) ELSE NULL END AS review_since,
-            (SELECT COUNT(*) FROM items child WHERE child.parent_id=items.id) AS subtask_count,
-            (SELECT COUNT(*) FROM items child WHERE child.parent_id=items.id AND child.status='Done') AS subtask_done
-            FROM items ORDER BY updated DESC,id DESC`, [reviewTransitionPattern]),
+          db.query(itemSummarySelect + ' ORDER BY updated DESC,id DESC', [reviewTransitionPattern]),
           db.query('SELECT events.*, items.title FROM events JOIN items ON items.id=events.item_id ORDER BY at DESC, events.id DESC LIMIT 100'),
           auth.members(),
           db.query('SELECT name FROM projects ORDER BY name'),
         ])
         return send(200, { items: items.map(item => ({ ...item, archived: isArchived(item, clock()) })), activity, members, projects: projects.map(project => project.name) })
       }
+      if (method === 'GET' && pathname === '/api/items') {
+        const limit = Number(url.searchParams.get('limit') ?? 100)
+        const after = Number(url.searchParams.get('after') ?? 0)
+        if (!Number.isInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(after) || after < 0 || after > 4294967295) bad('Use limit 1–200 and a valid after cursor.')
+        const where = ['items.id>?']
+        const args = [reviewTransitionPattern, after]
+        for (const [name, choices] of [['status', statuses], ['type', types], ['priority', priorities], ['project'], ['owner']]) {
+          if (!url.searchParams.has(name)) continue
+          const selected = field(url.searchParams.get(name), 180)
+          if (choices && !choices.includes(selected)) bad(`Choose a valid ${name}.`)
+          where.push(`items.${name}=?`)
+          args.push(selected)
+        }
+        if (url.searchParams.has('parentId')) {
+          const parent = Number(url.searchParams.get('parentId'))
+          if (!Number.isSafeInteger(parent) || parent < 1 || parent > 4294967295) bad('Choose a valid parentId.')
+          where.push('items.parent_id=?'); args.push(parent)
+        }
+        const archive = url.searchParams.get('archived') || 'exclude'
+        if (!['exclude', 'include', 'only'].includes(archive)) bad('Use archived=exclude, include, or only.')
+        if (archive !== 'include') {
+          where.push(archive === 'only' ? "(items.status='Done' AND items.completed_at<=?)" : "(items.status<>'Done' OR items.completed_at IS NULL OR items.completed_at>?)")
+          args.push(new Date(clock().getTime() - 7 * 86400000).toISOString())
+        }
+        const rows = await db.query(itemSummarySelect + ' WHERE ' + where.join(' AND ') + ' ORDER BY items.id LIMIT ?', [...args, limit + 1])
+        const items = rows.slice(0, limit).map(item => ({ ...item, archived: isArchived(item, clock()) }))
+        return send(200, { items, nextCursor: rows.length > limit ? items.at(-1).id : null })
+      }
       if (method === 'POST' && pathname === '/api/items') {
+        if (apiUser) value = apiItemInput(value)
         const item = itemFields(value)
         return send(201, await db.transaction(async connection => {
           if (value.parentId != null) {
@@ -407,6 +497,7 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
         }))
       }
       if (method === 'PATCH' && match[2] !== '/events') {
+        if (apiUser && !match[2]) value = apiItemInput(value, true)
         return send(200, await db.transaction(async connection => {
           if (value?.dependencyIds !== undefined) {
             const preview = await get(connection, id)
@@ -417,7 +508,7 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
           const statusOnly = match[2] === '/status'
           if (statusOnly && !statuses.includes(value.status)) bad('Choose a valid status.')
           if (statusOnly) requireResolution(value.status, current.resolution)
-          const item = statusOnly ? { ...current, status: value.status } : itemFields(value)
+          const item = statusOnly ? { ...current, status: value.status } : itemFields(apiUser ? { ...current, ...value } : value)
           const update = !statusOnly && value.update
           if (update && (!['Comment', 'Work log'].includes(update.kind) || !field(update.body) ||
             (update.kind === 'Work log' && (!Number.isInteger(update.minutes) || update.minutes < 1 || update.minutes > 1440)))) {
@@ -453,7 +544,7 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
             const completed_at = item.status === 'Done' ? (current.status === 'Done' ? current.completed_at || at : at) : null
             await connection.execute(`UPDATE items SET ${columns.map(key => `${key}=?`).join(',')},completed_at=?,updated=?,version=version+1 WHERE id=?`,
               [...columns.map(key => item[key]), completed_at, at, id])
-            await log(connection, id, 'Updated', actor, changes.join('\n'))
+            await log(connection, id, 'Updated', actor, changes.join('\n'), 0, at)
           } else if (imagesChanged) {
             await connection.execute('UPDATE items SET updated=?,version=version+1 WHERE id=?', [now(), id])
             await log(connection, id, 'Updated', actor, 'Updated description images')

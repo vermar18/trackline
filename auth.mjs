@@ -81,6 +81,42 @@ export function createAuth(db, { origin } = {}) {
 
   return {
     current,
+    async apiCurrent(request) {
+      const authorization = request.headers.authorization
+      const apiKey = request.headers['x-api-key']
+      if (authorization !== undefined && apiKey !== undefined) fail('Use either Authorization: Bearer or X-API-Key, not both.')
+      const token = authorization !== undefined ? /^Bearer (tlk_[A-Za-z0-9_-]{43})$/i.exec(authorization)?.[1] : apiKey
+      if (typeof token !== 'string' || !/^tlk_[A-Za-z0-9_-]{43}$/.test(token)) fail('Invalid or expired API key.', 401)
+      const user = await db.one('SELECT users.*,api_keys.scope AS api_scope FROM api_keys JOIN users USING(username) WHERE api_keys.hash=? AND api_keys.revoked_at IS NULL AND api_keys.expires>?', [digest(token), Date.now()])
+      if (!user) fail('Invalid or expired API key.', 401)
+      if (user.must_change) fail('Change your temporary password before using API access.', 403)
+      return user
+    },
+    listKeys: user => db.query('SELECT id,name,prefix,scope,created,expires,revoked_at FROM api_keys WHERE username=? ORDER BY id DESC', [user.username]),
+    async addKey(user, value) {
+      const name = typeof value?.name === 'string' ? value.name.trim() : ''
+      const scope = value?.scope || 'read'
+      const days = value?.expiresInDays ?? 90
+      if (!name || name.length > 80) fail('Enter a key name of up to 80 characters.')
+      if (!['read', 'write'].includes(scope)) fail('Choose read or write access.')
+      if (!Number.isInteger(days) || days < 1 || days > 365) fail('Choose an expiry between 1 and 365 days.')
+      const token = 'tlk_' + randomBytes(32).toString('base64url')
+      return db.transaction(async connection => {
+        const account = await lookup(user.username, connection, true)
+        if (account?.password_hash !== user.password_hash || account.must_change) fail('The account changed. Sign in again.', 401)
+        const count = await connection.one('SELECT COUNT(*) AS total FROM api_keys WHERE username=? AND revoked_at IS NULL AND expires>?', [user.username, Date.now()])
+        if (count.total >= 20) fail('Revoke an active key before creating another. You can have 20 active keys.')
+        const created = new Date().toISOString()
+        const expires = Date.now() + days * 86400000
+        await connection.execute('INSERT INTO api_keys(username,name,hash,prefix,scope,created,expires) VALUES(?,?,?,?,?,?,?)', [user.username, name, digest(token), token.slice(0, 12), scope, created, expires])
+        const metadata = await connection.one('SELECT id,name,prefix,scope,created,expires,revoked_at FROM api_keys WHERE hash=?', [digest(token)])
+        return { ...metadata, key: token }
+      })
+    },
+    async revokeKey(user, id) {
+      const count = await db.execute('UPDATE api_keys SET revoked_at=COALESCE(revoked_at,?) WHERE id=? AND username=?', [new Date().toISOString(), id, user.username])
+      if (!count && !await db.one('SELECT id FROM api_keys WHERE id=? AND username=?', [id, user.username])) fail('API key not found.', 404)
+    },
     initializeAdmin: (value, mustChange = Boolean(value?.mustChange)) => addAccount(value, 'admin', mustChange),
     hasAdmin: async () => !!await db.one("SELECT 1 FROM users WHERE role='admin'"),
     members: async () => (await db.query('SELECT name FROM users ORDER BY name')).map(user => user.name),
@@ -116,6 +152,7 @@ export function createAuth(db, { origin } = {}) {
         if ((await current(request, connection))?.password_hash !== user.password_hash) fail('The account changed. Sign in again.', 401)
         await connection.execute('UPDATE users SET salt=?,password_hash=?,must_change=0 WHERE username=?', [...updated, user.username])
         await connection.execute('DELETE FROM sessions WHERE username=?', [user.username])
+        await connection.execute('UPDATE api_keys SET revoked_at=? WHERE username=? AND revoked_at IS NULL', [new Date().toISOString(), user.username])
         return newSession(connection, user.username)
       })
       cookie(response, token, sessionSeconds)
@@ -132,6 +169,7 @@ export function createAuth(db, { origin } = {}) {
       await db.transaction(async connection => {
         await connection.execute('UPDATE users SET salt=?,password_hash=?,must_change=1 WHERE username=?', [...updated, member.username])
         await connection.execute('DELETE FROM sessions WHERE username=?', [member.username])
+        await connection.execute('UPDATE api_keys SET revoked_at=? WHERE username=? AND revoked_at IS NULL', [new Date().toISOString(), member.username])
       })
     },
   }
