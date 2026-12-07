@@ -463,45 +463,32 @@ function subtaskPanel(item) {
 }
 
 async function editSubtask(parent, id) {
-  const dialog = $('#subtask-dialog')
+  const dialog = $('#item-dialog')
   try {
-    const child = id ? await api(`/api/items/${id}`) : { project: parent.project, type: 'Task', status: 'To do', priority: 'Medium', dependencyIds: [] }
-    if (!$('#item-dialog').open || $('#item-dialog').ticket !== parent || dialog.open) return
-    const members = [...new Set([...workspace.members, child.owner].filter(Boolean))]
-    dialog.innerHTML = `<form id="subtask-form"><div class="dialog-head"><div><h2 id="subtask-title">${id ? 'Edit subtask' : 'New subtask'}</h2><p>Inside ${ref(parent.id)} · ${esc(parent.title)}</p></div><button type="button" class="icon-button" data-action="close" aria-label="Close">${icon('x')}</button></div><div class="fields">
-      ${formField('Title', 'title', child.title, 'maxlength="180" required autofocus')}
-      <label>Assignee<select name="owner">${option('', child.owner || '', 'Unassigned')}${members.map(name => option(name, child.owner)).join('')}</select></label>
-      ${picker('Status', 'status', statuses, child.status)}${picker('Priority', 'priority', priorities, child.priority)}
-      ${formField('Due date', 'due', child.due, 'type="date"')}
-      <fieldset class="wide subtask-dependencies"><legend>Depends on</legend><p class="hint">Select subtasks that should finish first.</p>${(parent.subtasks || []).filter(candidate => candidate.id !== id).map(candidate => `<label><input type="checkbox" name="dependency" value="${candidate.id}" ${(child.dependencyIds || []).includes(candidate.id) ? 'checked' : ''}>${ref(candidate.id)} · ${esc(candidate.title)}</label>`).join('') || '<small>No other subtasks yet.</small>'}</fieldset>
-      <label class="wide">Description<textarea name="description" maxlength="10000">${esc(child.description)}</textarea></label>
-      <label class="wide">Resolution<textarea name="resolution" maxlength="10000">${esc(child.resolution)}</textarea></label>
-      </div><p class="form-error" role="alert"></p><div class="dialog-foot"><button type="button" class="button secondary" data-action="close">Cancel</button><button class="button primary">${id ? 'Save subtask' : 'Create subtask'}</button></div></form>`
-    const form = $('#subtask-form')
-    bindLinkPreviews(form)
-    const resolution = () => { form.elements.resolution.required = ['In review', 'Done'].includes(form.elements.status.value) }
-    form.elements.status.addEventListener('change', resolution)
-    resolution()
-    form.addEventListener('submit', async event => {
-      event.preventDefault()
-      await submit(form, async () => {
-        const values = { ...child, ...Object.fromEntries(new FormData(form)), parentId: parent.id,
-          dependencyIds: [...form.querySelectorAll('input[name="dependency"]:checked')].map(input => Number(input.value)) }
-        delete values.dependency
-        const saved = await api(id ? `/api/items/${id}` : '/api/items', id ? 'PATCH' : 'POST', values)
-        parent.subtasks = [...(parent.subtasks || []).filter(candidate => candidate.id !== saved.id), saved].sort((a, b) => a.id - b.id)
-        if ($('#item-dialog').ticket === parent) $('#subtask-panel').outerHTML = subtaskPanel(parent)
-        dialog.close()
-        notify(id ? 'Subtask saved' : 'Subtask created')
-        await refreshAfterSave()
-      })
-    })
-    dialog.showModal()
+    const child = id ? await api(`/api/items/${id}`) : { parent_id: parent.id, project: parent.project, type: 'Task', status: 'To do', priority: 'Medium', dependencyIds: [] }
+    if (!dialog.open || dialog.ticket !== parent) return
+    if (dialog.canNavigate?.() === false) return notify('Wait for the image to finish loading before opening a subtask.')
+    dialog.itemTrail ||= []
+    dialog.itemTrail.push(dialog.captureDraft())
+    fillDrawer({ ...child, _siblings: parent.subtasks || [] }, true)
+    dialog.scrollTop = 0
   } catch (error) { notify(error.message) }
+}
+
+function returnToParent(saved) {
+  const dialog = $('#item-dialog')
+  if (dialog.canNavigate?.() === false) { notify('Wait for the image to finish loading before returning to the parent.'); return true }
+  const parent = dialog.itemTrail?.pop()
+  if (!parent) return false
+  dialog.releaseDraft?.()
+  if (saved) parent.subtasks = [...(parent.subtasks || []).filter(child => child.id !== saved.id), saved].sort((a, b) => a.id - b.id)
+  fillDrawer(parent, true)
+  return true
 }
 
 function fillDrawer(item, redraw = false) {
   const dialog = $('#item-dialog')
+  if (!redraw) dialog.itemTrail = []
   dialog.ticket = item
   delete dialog.dataset.loadingRequest
   dialog.removeAttribute('aria-busy')
@@ -528,19 +515,11 @@ function fillDrawer(item, redraw = false) {
   const projectChoices = [...new Set([...projects(), ...(existing ? [item.project] : [])])]
   const assigneeChoices = [...new Set([...workspace.members, item.owner].filter(Boolean))]
     .sort((left, right) => left.localeCompare(right))
-  dialog.innerHTML = `<div class="dialog-head"><div><h2 id="item-dialog-title">${existing ? esc(item.title) : 'New work item'}</h2><p>${existing ? ref(item.id) + ' · ' + esc(item.project) + (item.parent_id ? ' · Subtask of ' + ref(item.parent_id) : '') : 'Track a feature, bug, fix, or task.'}</p></div><button class="icon-button" data-action="close" aria-label="Close">${icon('x')}</button></div>
+  const siblings = item._siblings || workspace.items.filter(candidate => candidate.parent_id === item.parent_id)
+  dialog.innerHTML = `<div class="dialog-head"><div>${dialog.itemTrail?.length ? `<button type="button" class="text-button parent-back" data-action="back-to-parent">Back to ${ref(dialog.itemTrail.at(-1).id)}</button>` : ''}<h2 id="item-dialog-title">${existing ? esc(item.title) : item.parent_id ? 'New subtask' : 'New work item'}</h2><p>${existing ? ref(item.id) + ' · ' + esc(item.project) + (item.parent_id ? ' · Subtask of ' + ref(item.parent_id) : '') : 'Track a feature, bug, fix, or task.'}</p></div><button type="button" class="icon-button" data-action="close" aria-label="Close">${icon('x')}</button></div>
     ${item.archived ? '<p class="archive-notice">Archived automatically after 7 days in Done. Change the status to reopen this item.</p>' : ''}
-    <form id="item-form"><div class="fields">
-      ${formField('Title', 'title', item.title, 'maxlength="180" required autofocus')}
-      <label>Project<select name="project" required><option value="">Select a project</option>${projectChoices.map(name => option(name, item.project)).join('')}</select>
-      ${projectChoices.length ? '' : '<small>Ask a super admin to create a project first.</small>'}</label>
-      ${picker('Type', 'type', types, item.type || 'Task')}
-      <label>Assignee<select name="owner">${option('', item.owner || '', 'Unassigned')}${assigneeChoices.map(name => option(name, item.owner)).join('')}</select></label>
-      ${item.parent_id ? '' : formField('Team', 'team', item.team, 'maxlength="100"')}
-      ${picker('Status', 'status', statuses, item.status || 'To do')}
-      ${picker('Priority', 'priority', priorities, item.priority || 'Medium')}
-      ${formField('Due date', 'due', item.due, 'type="date"')}
-      <label class="wide">Description<textarea name="description" maxlength="10000" placeholder="Describe the work or the reported behavior">${esc(item.description)}</textarea></label>
+    <div class="item-dialog-body${existing ? '' : ' is-new'}"><form id="item-form"><div class="fields item-content-fields">
+      <label class="wide description-field">Description<textarea name="description" rows="12" maxlength="10000" placeholder="Describe the work or the reported behavior">${esc(item.description)}</textarea></label>
       <div class="wide desc-images-container">
         <div class="desc-images-header">
           <span class="desc-images-label">Images in description <small>(Screenshots, mockups, or diagrams)</small></span>
@@ -555,12 +534,25 @@ function fillDrawer(item, redraw = false) {
         </div>
       </div>
       <label class="wide">Resolution<textarea name="resolution" maxlength="10000" placeholder="Record what changed and how it was verified">${esc(item.resolution)}</textarea></label>
-    </div><p class="form-error" role="alert"></p><div class="dialog-foot"><button type="button" class="button secondary" data-action="close">${existing ? 'Close' : 'Cancel'}</button><button class="button primary">${existing ? 'Save changes' : 'Create item'}</button></div></form>
-    ${existing ? subtaskPanel(item) + timeline(item) : ''}`
+    </div><details class="item-properties" ${!existing || item._propertiesOpen ? 'open' : ''}><summary>Item details <span>${esc(item.status || 'To do')} · ${esc(item.owner || 'Unassigned')}</span></summary><div class="fields">
+      ${formField('Title', 'title', item.title, `maxlength="180" required${existing ? '' : ' autofocus'}`)}
+      <label>Project<select name="project" required ${item.parent_id ? 'disabled' : ''}><option value="">Select a project</option>${projectChoices.map(name => option(name, item.project)).join('')}</select>
+      ${projectChoices.length ? '' : '<small>Ask a super admin to create a project first.</small>'}</label>
+      ${picker('Type', 'type', types, item.type || 'Task')}
+      <label>Assignee<select name="owner">${option('', item.owner || '', 'Unassigned')}${assigneeChoices.map(name => option(name, item.owner)).join('')}</select></label>
+      ${item.parent_id ? '' : formField('Team', 'team', item.team, 'maxlength="100"')}
+      ${picker('Status', 'status', statuses, item.status || 'To do')}
+      ${picker('Priority', 'priority', priorities, item.priority || 'Medium')}
+      ${formField('Due date', 'due', item.due, 'type="date"')}
+      ${item.parent_id ? `<fieldset class="wide subtask-dependencies"><legend>Depends on</legend><p class="hint">Select subtasks that should finish first.</p>${siblings.filter(candidate => candidate.id !== item.id).map(candidate => `<label><input type="checkbox" name="dependencyIds" value="${candidate.id}" ${(item.dependencyIds || []).includes(candidate.id) ? 'checked' : ''}>${ref(candidate.id)} · ${esc(candidate.title)}</label>`).join('') || '<small>No other subtasks yet.</small>'}</fieldset>` : ''}
+    </div></details><p class="form-error" role="alert"></p><div class="dialog-foot"><button type="button" class="button secondary" data-action="${dialog.itemTrail?.length ? 'back-to-parent' : 'close'}">${dialog.itemTrail?.length ? 'Back to parent' : existing ? 'Close' : 'Cancel'}</button><button class="button primary">${existing ? 'Save changes' : item.parent_id ? 'Create subtask' : 'Create item'}</button></div></form>
+    ${existing ? `<aside class="item-review" aria-label="Discussion and subtasks">${timeline(item)}${subtaskPanel(item)}</aside>` : ''}</div>`
   const form = $('#item-form')
+  form.addEventListener('invalid', event => { const details = event.target.closest('details'); if (details) details.open = true }, true)
   bindLinkPreviews(dialog)
 
   const renderImages = () => {
+    if (!form.isConnected) return
     const listEl = $('#desc-images-list')
     const hintEl = $('#desc-dropzone-hint')
     if (!listEl) return
@@ -601,7 +593,11 @@ function fillDrawer(item, redraw = false) {
     }
   }
 
+  let pendingImageReads = 0
+  dialog.canNavigate = () => pendingImageReads === 0
   const addFiles = async files => {
+    pendingImageReads++
+    try {
     const errorEl = form.querySelector('.form-error')
     errorEl.textContent = ''
     for (const file of files) {
@@ -617,6 +613,7 @@ function fillDrawer(item, redraw = false) {
       }
       try {
         const base64 = await readFileAsBase64(file)
+        if (!form.isConnected) return
         draftImages.push({
           filename: file.name || `screenshot-${Date.now()}.png`,
           mimeType: file.type || 'image/png',
@@ -629,6 +626,7 @@ function fillDrawer(item, redraw = false) {
       }
     }
     renderImages()
+    } finally { pendingImageReads-- }
   }
 
   renderImages()
@@ -703,16 +701,30 @@ function fillDrawer(item, redraw = false) {
 
   dialog.addEventListener('close', () => {
     imageListeners.abort()
-    for (const promise of imageUrls.values()) promise.then(url => URL.revokeObjectURL(url)).catch(() => {})
-    draftImages.forEach(img => { if (img.previewUrl) URL.revokeObjectURL(img.previewUrl) })
+    dialog.releaseDraft?.()
+    for (const parent of dialog.itemTrail || []) for (const image of parent._draftImages || []) if (image.previewUrl) URL.revokeObjectURL(image.previewUrl)
+    dialog.itemTrail = []
   }, { once: true, signal: imageListeners.signal })
+  imageListeners.signal.addEventListener('abort', () => {
+    for (const promise of imageUrls.values()) promise.then(url => URL.revokeObjectURL(url)).catch(() => {})
+  }, { once: true })
+  dialog.releaseDraft = () => { for (const image of draftImages) if (image.previewUrl) URL.revokeObjectURL(image.previewUrl) }
 
-  const setResolution = () => { form.elements.resolution.required = ['In review', 'Done'].includes(form.elements.status.value) }
+  const setResolution = () => {
+    form.elements.resolution.required = ['In review', 'Done'].includes(form.elements.status.value)
+    $('.item-properties summary span').textContent = `${form.elements.status.value} · ${form.elements.owner.value || 'Unassigned'}`
+  }
   form.elements.status.addEventListener('change', setResolution)
+  form.elements.owner.addEventListener('change', setResolution)
   setResolution()
   form.addEventListener('submit', async event => {
     event.preventDefault()
     const values = Object.fromEntries(new FormData(form))
+    if (item.parent_id) {
+      values.project = item.project
+      values.parentId = item.parent_id
+      values.dependencyIds = [...form.querySelectorAll('input[name="dependencyIds"]:checked')].map(input => Number(input.value))
+    }
     if (existing) {
       if (item.parent_id) values.team = item.team || ''
       values.version = item.version
@@ -736,7 +748,7 @@ function fillDrawer(item, redraw = false) {
         }
         saveButton.textContent = 'Saving…'
         const saved = await api(existing ? `/api/items/${item.id}` : '/api/items', existing ? 'PATCH' : 'POST', values)
-        if (form.isConnected && dialog.open) dialog.close()
+        if (form.isConnected && dialog.open && !returnToParent(saved)) dialog.close()
         notify(existing ? 'Work item saved' : `${ref(saved.id)} created`)
         await refreshAfterSave()
       } finally { saveButton.textContent = label }
@@ -756,11 +768,7 @@ function fillDrawer(item, redraw = false) {
         values.minutes = Number(values.minutes)
         const saved = await api(`/api/items/${item.id}/events`, 'POST', values)
         if (dialog.open && form.isConnected) {
-          const draft = Object.fromEntries(new FormData(form))
-          fillDrawer({ ...item, events: saved.events, images: savedImages, _draftImages: draftImages, _removedImageIds: removedImageIds }, true)
-          for (const [key, value] of Object.entries(draft)) $('#item-form').elements[key].value = value
-          $('#item-form').elements.description.dispatchEvent(new Event('input'))
-          $('#item-form').elements.status.dispatchEvent(new Event('change'))
+          fillDrawer({ ...dialog.captureDraft(), events: saved.events, _pendingUpdate: null }, true)
           $('#event-form').elements.body.focus()
         }
         notify('Update posted')
@@ -768,9 +776,23 @@ function fillDrawer(item, redraw = false) {
       })
     })
   }
+  dialog.captureDraft = () => ({ ...item, ...Object.fromEntries(new FormData(form)),
+    ...(item.parent_id ? { dependencyIds: [...form.querySelectorAll('input[name="dependencyIds"]:checked')].map(input => Number(input.value)) } : {}),
+    images: savedImages, _draftImages: [...draftImages], _removedImageIds: [...removedImageIds],
+    _pendingUpdate: eventForm ? Object.fromEntries(new FormData(eventForm)) : null,
+    _propertiesOpen: $('.item-properties').open, _scrollTop: dialog.scrollTop })
+  if (eventForm && item._pendingUpdate) {
+    for (const [name, value] of Object.entries(item._pendingUpdate)) if (eventForm.elements[name]) eventForm.elements[name].value = value
+    eventForm.elements.kind.dispatchEvent(new Event('change'))
+  }
   if (!redraw) dialog.showModal()
+  dialog.scrollTop = item._scrollTop || 0
 }
 async function submit(form, task) {
+  if (form.closest('dialog')?.canNavigate?.() === false) {
+    form.querySelector('.form-error').textContent = 'Wait for the image to finish loading before saving.'
+    return
+  }
   const otherForm = form.id === 'item-form' ? $('#event-form') : form.id === 'event-form' ? $('#item-form') : null
   if (otherForm?.querySelector('button:not([type]), button[type="submit"]')?.disabled) return
   const button = form.querySelector('button:not([type]), button[type="submit"]')
@@ -929,6 +951,7 @@ document.addEventListener('click', async event => {
     const request = ++openRequest
     const dialog = $('#item-dialog')
     if (dialog.open) return
+    dialog.itemTrail = []
     dialog.dataset.loadingRequest = String(request)
     dialog.setAttribute('aria-busy', 'true')
     dialog.innerHTML = `<div class="dialog-head"><h2 id="item-dialog-title">Loading incident…</h2><button type="button" class="icon-button" data-action="close" aria-label="Close">${icon('x')}</button></div><p class="loading" role="status">Loading details and discussion…</p>`
@@ -967,6 +990,7 @@ document.addEventListener('click', async event => {
       $('#new-api-key').hidden = true
       return
     case 'add-subtask': return editSubtask($('#item-dialog').ticket)
+    case 'back-to-parent': return returnToParent()
     case 'edit-subtask': return editSubtask($('#item-dialog').ticket, Number(button.dataset.subtaskId))
     case 'retry-workspace':
       button.disabled = true

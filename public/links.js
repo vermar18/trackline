@@ -29,12 +29,16 @@ export function linkedText(value) {
 export function bindLinkPreviews(root) {
   for (const input of root.querySelectorAll('textarea[name="description"], textarea[name="body"]')) {
     const preview = document.createElement('div')
-    preview.className = 'wide link-preview'
+    preview.className = 'wide link-preview' + (input.name === 'description' ? ' description-links' : '')
     input.closest('label').after(preview)
     const update = () => {
       const html = linkedText(input.value)
       preview.hidden = !html.includes('<a ')
-      preview.innerHTML = preview.hidden ? '' : `<small>Preview · links open in a new tab</small><div class="linked-text">${html}</div>`
+      preview.innerHTML = preview.hidden ? '' : `<small>${input.name === 'description' ? 'Description links' : 'Preview'} · links open in a new tab</small><div class="linked-text">${html}</div>`
+      if (!preview.hidden && input.name === 'description') {
+        const links = [...preview.querySelectorAll('a')]
+        preview.querySelector('.linked-text').replaceChildren(...links)
+      }
     }
     input.addEventListener('input', update)
     update()

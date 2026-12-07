@@ -10,6 +10,8 @@ Appearance automatically follows the system/browser light or dark preference unt
 
 Use the header hamburger button to hide or show the sidebar on desktop and give the board more room. On mobile it opens the navigation overlay; choosing a page, clicking outside, or pressing Escape closes it.
 
+Items open in a large centered review popup. Description and discussion appear side by side on desktop, with larger writing areas; the remaining fields are under **Item details**. Subtasks use the same review view, including their own comments and images. **Back to parent** restores the parent's unsaved fields and pending comment. On smaller screens the review panels stack vertically.
+
 Paste `https://`, `http://`, or `www.` links into descriptions and comments. Descriptions and comment drafts show a live clickable preview; posted comments keep their links clickable. Links open in a new tab. Text remains editable as plain text, and pasted HTML is displayed safely as text.
 
 A resolution is required for **In review** and **Done**, including subtasks. Moving a board card to either status without a resolution opens the item editor so you can enter one before saving.
