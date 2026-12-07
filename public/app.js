@@ -456,10 +456,10 @@ function subtaskPanel(item) {
   const done = children.filter(child => child.status === 'Done').length
   return `<section class="subtasks" id="subtask-panel"><div class="timeline-head"><div><h3>Subtasks</h3><small>${done} of ${children.length} completed</small></div><button type="button" class="button secondary" data-action="add-subtask">${icon('plus')} Add subtask</button></div>
     ${children.length ? `<progress value="${done}" max="${children.length}" aria-label="Subtask completion"></progress>` : '<p class="hint">Break this item into work that can be assigned and tracked separately.</p>'}
-    ${children.map(child => {
+    <div class="subtask-list">${children.map(child => {
       const waiting = (child.dependencyIds || []).map(id => children.find(candidate => candidate.id === id)).filter(dependency => dependency && dependency.status !== 'Done')
       return `<button type="button" class="subtask-row" data-action="edit-subtask" data-subtask-id="${child.id}"><span><strong>${ref(child.id)} · ${esc(child.title)}</strong><small>${esc(child.owner || 'Unassigned')}${child.due ? ' · Due ' + shortDate(child.due) : ''}</small>${waiting.length ? `<small class="dependency-wait">Waiting on ${waiting.map(dependency => ref(dependency.id)).join(', ')}</small>` : ''}</span>${statusPill(child.status)}</button>`
-    }).join('')}</section>`
+    }).join('')}</div></section>`
 }
 
 async function editSubtask(parent, id) {
@@ -546,7 +546,7 @@ function fillDrawer(item, redraw = false) {
       ${formField('Due date', 'due', item.due, 'type="date"')}
       ${item.parent_id ? `<fieldset class="wide subtask-dependencies"><legend>Depends on</legend><p class="hint">Select subtasks that should finish first.</p>${siblings.filter(candidate => candidate.id !== item.id).map(candidate => `<label><input type="checkbox" name="dependencyIds" value="${candidate.id}" ${(item.dependencyIds || []).includes(candidate.id) ? 'checked' : ''}>${ref(candidate.id)} · ${esc(candidate.title)}</label>`).join('') || '<small>No other subtasks yet.</small>'}</fieldset>` : ''}
     </div></details><p class="form-error" role="alert"></p><div class="dialog-foot"><button type="button" class="button secondary" data-action="${dialog.itemTrail?.length ? 'back-to-parent' : 'close'}">${dialog.itemTrail?.length ? 'Back to parent' : existing ? 'Close' : 'Cancel'}</button><button class="button primary">${existing ? 'Save changes' : item.parent_id ? 'Create subtask' : 'Create item'}</button></div></form>
-    ${existing ? `<aside class="item-review" aria-label="Discussion and subtasks">${timeline(item)}${subtaskPanel(item)}</aside>` : ''}</div>`
+    ${existing ? `<aside class="item-review" aria-label="Discussion and subtasks">${subtaskPanel(item)}${timeline(item)}</aside>` : ''}</div>`
   const form = $('#item-form')
   form.addEventListener('invalid', event => { const details = event.target.closest('details'); if (details) details.open = true }, true)
   bindLinkPreviews(dialog)
