@@ -188,6 +188,14 @@ export async function readTicket(db, id, at = new Date()) {
       (SELECT COALESCE(JSON_ARRAYAGG(depends_on_id), JSON_ARRAY())
         FROM item_dependencies WHERE item_id=items.id) AS dependencyIds,
       (SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT(
+        'id', required.id, 'parent_id', required.parent_id, 'title', required.title,
+        'project', required.project, 'owner', required.owner, 'status', required.status,
+        'priority', required.priority, 'due', required.due, 'version', required.version,
+        'updated', required.updated
+      )), JSON_ARRAY()) FROM item_dependencies dependency
+        JOIN items required ON required.id=dependency.depends_on_id
+        WHERE dependency.item_id=items.id) AS dependencies,
+      (SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT(
         'id', child.id, 'parent_id', child.parent_id, 'title', child.title,
         'project', child.project, 'owner', child.owner, 'team', child.team,
         'status', child.status, 'priority', child.priority, 'due', child.due,
@@ -197,7 +205,7 @@ export async function readTicket(db, id, at = new Date()) {
       )), JSON_ARRAY()) FROM items child WHERE child.parent_id=items.id) AS subtasks
     FROM items WHERE items.id=?`, [id])
   if (!ticket) bad('Work item not found.', 404)
-  for (const key of ['events', 'images', 'dependencyIds', 'subtasks']) {
+  for (const key of ['events', 'images', 'dependencyIds', 'dependencies', 'subtasks']) {
     if (typeof ticket[key] === 'string') ticket[key] = JSON.parse(ticket[key])
     ticket[key] ||= []
   }
@@ -205,6 +213,7 @@ export async function readTicket(db, id, at = new Date()) {
   ticket.images.sort((left, right) => left.id - right.id)
   ticket.subtasks.sort((left, right) => left.id - right.id)
   ticket.dependencyIds.sort((left, right) => left - right)
+  ticket.dependencies.sort((left, right) => left.id - right.id)
   ticket.archived = isArchived(ticket, at)
   ticket.review_since = reviewSince(ticket, ticket.events)
   return ticket
@@ -514,7 +523,10 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
             (update.kind === 'Work log' && (!Number.isInteger(update.minutes) || update.minutes < 1 || update.minutes > 1440)))) {
             bad('Add a comment or a work log with 1 to 1,440 minutes.')
           }
-          if (item.project !== current.project) item.project = await requireProject(connection, item.project)
+          if (item.project !== current.project) {
+            if (user.role !== 'admin') bad('Super admin access is required to change an existing item’s project.', 403)
+            item.project = await requireProject(connection, item.project)
+          }
           const dependenciesChanged = !statusOnly && value.dependencyIds !== undefined
             ? await saveDependencies(connection, id, current.parent_id, value.dependencyIds) : false
           const changed = columns.filter(key => current[key] !== item[key])

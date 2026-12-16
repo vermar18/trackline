@@ -451,18 +451,29 @@ function subtaskContext(item) {
   return item.parent_id ? `<span class="subtask-context">Subtask of ${ref(item.parent_id)}</span>`
     : item.subtask_count ? `<span class="subtask-context">${item.subtask_done || 0}/${item.subtask_count} subtasks completed</span>` : ''
 }
+function dependencyItems(item) {
+  const ids = [...new Set(item.dependencyIds || [])]
+  if (!ids.length) return []
+  const known = new Map([...workspace.items, ...(item._siblings || []), ...(item.dependencies || [])].map(candidate => [candidate.id, candidate]))
+  return ids.map(id => known.get(id) || { id, title: ref(id), status: 'Unavailable' })
+}
+function linkedItemRow(child, action, waiting = []) {
+  return `<button type="button" class="subtask-row" data-action="${action}" data-subtask-id="${child.id}"><span><strong>${ref(child.id)} · ${esc(child.title)}</strong><small>${esc(child.owner || 'Unassigned')}${child.due ? ' · Due ' + shortDate(child.due) : ''}</small>${waiting.length ? `<small class="dependency-wait">Waiting on ${waiting.map(dependency => ref(dependency.id)).join(', ')}</small>` : ''}</span>${statusPill(child.status)}</button>`
+}
 function subtaskPanel(item) {
   const children = item.subtasks || []
+  const dependencies = dependencyItems(item)
   const done = children.filter(child => child.status === 'Done').length
-  return `<section class="subtasks" id="subtask-panel"><div class="timeline-head"><div><h3>Subtasks</h3><small>${done} of ${children.length} completed</small></div><button type="button" class="button secondary" data-action="add-subtask">${icon('plus')} Add subtask</button></div>
-    ${children.length ? `<progress value="${done}" max="${children.length}" aria-label="Subtask completion"></progress>` : '<p class="hint">Break this item into work that can be assigned and tracked separately.</p>'}
+  return `<section class="subtasks" id="subtask-panel"><div class="timeline-head"><div><h3>${dependencies.length ? 'Subtasks & dependencies' : 'Subtasks'}</h3><small>${children.length || !dependencies.length ? `${done} of ${children.length} subtasks completed` : `${dependencies.length} linked ${dependencies.length === 1 ? 'dependency' : 'dependencies'}`}</small></div><button type="button" class="button secondary" data-action="add-subtask">${icon('plus')} Add subtask</button></div>
+    ${children.length ? `${dependencies.length ? '<h4 class="relation-heading">Child subtasks</h4>' : ''}<progress value="${done}" max="${children.length}" aria-label="Subtask completion"></progress>` : `<p class="hint">${dependencies.length ? 'No child subtasks. The items selected under Depends on are listed below.' : 'Break this item into work that can be assigned and tracked separately.'}</p>`}
     <div class="subtask-list">${children.map(child => {
       const waiting = (child.dependencyIds || []).map(id => children.find(candidate => candidate.id === id)).filter(dependency => dependency && dependency.status !== 'Done')
-      return `<button type="button" class="subtask-row" data-action="edit-subtask" data-subtask-id="${child.id}"><span><strong>${ref(child.id)} · ${esc(child.title)}</strong><small>${esc(child.owner || 'Unassigned')}${child.due ? ' · Due ' + shortDate(child.due) : ''}</small>${waiting.length ? `<small class="dependency-wait">Waiting on ${waiting.map(dependency => ref(dependency.id)).join(', ')}</small>` : ''}</span>${statusPill(child.status)}</button>`
-    }).join('')}</div></section>`
+      return linkedItemRow(child, 'edit-subtask', waiting)
+    }).join('')}</div>
+    ${dependencies.length ? `<div class="dependency-section"><div class="relation-heading"><h4>Depends on</h4><small>${dependencies.filter(dependency => dependency.status === 'Done').length} of ${dependencies.length} completed</small></div><div class="subtask-list">${dependencies.map(dependency => linkedItemRow(dependency, 'open-dependency')).join('')}</div></div>` : ''}</section>`
 }
 
-async function editSubtask(parent, id) {
+async function editSubtask(parent, id, relation = 'child') {
   const dialog = $('#item-dialog')
   try {
     const child = id ? await api(`/api/items/${id}`) : { parent_id: parent.id, project: parent.project, type: 'Task', status: 'To do', priority: 'Medium', dependencyIds: [] }
@@ -470,7 +481,8 @@ async function editSubtask(parent, id) {
     if (dialog.canNavigate?.() === false) return notify('Wait for the image to finish loading before opening a subtask.')
     dialog.itemTrail ||= []
     dialog.itemTrail.push(dialog.captureDraft())
-    fillDrawer({ ...child, _siblings: parent.subtasks || [] }, true)
+    const siblings = relation === 'child' ? parent.subtasks || [] : parent._siblings || workspace.items.filter(candidate => candidate.parent_id === child.parent_id)
+    fillDrawer({ ...child, _siblings: siblings }, true)
     dialog.scrollTop = 0
   } catch (error) { notify(error.message) }
 }
@@ -481,7 +493,13 @@ function returnToParent(saved) {
   const parent = dialog.itemTrail?.pop()
   if (!parent) return false
   dialog.releaseDraft?.()
-  if (saved) parent.subtasks = [...(parent.subtasks || []).filter(child => child.id !== saved.id), saved].sort((a, b) => a.id - b.id)
+  if (saved) {
+    if (saved.parent_id === parent.id || parent.subtasks?.some(child => child.id === saved.id)) {
+      parent.subtasks = [...(parent.subtasks || []).filter(child => child.id !== saved.id), saved].sort((a, b) => a.id - b.id)
+    }
+    parent.dependencies = (parent.dependencies || []).map(dependency => dependency.id === saved.id ? saved : dependency)
+    if (parent._siblings) parent._siblings = parent._siblings.map(sibling => sibling.id === saved.id ? saved : sibling)
+  }
   fillDrawer(parent, true)
   return true
 }
@@ -513,6 +531,7 @@ function fillDrawer(item, redraw = false) {
     return imageUrls.get(image.id)
   }
   const projectChoices = [...new Set([...projects(), ...(existing ? [item.project] : [])])]
+  const projectLocked = existing ? session.role !== 'admin' : Boolean(item.parent_id)
   const assigneeChoices = [...new Set([...workspace.members, item.owner].filter(Boolean))]
     .sort((left, right) => left.localeCompare(right))
   const siblings = item._siblings || workspace.items.filter(candidate => candidate.parent_id === item.parent_id)
@@ -536,7 +555,7 @@ function fillDrawer(item, redraw = false) {
       <label class="wide">Resolution<textarea name="resolution" maxlength="10000" placeholder="Record what changed and how it was verified">${esc(item.resolution)}</textarea></label>
     </div><details class="item-properties" ${!existing || item._propertiesOpen ? 'open' : ''}><summary>Item details <span>${esc(item.status || 'To do')} · ${esc(item.owner || 'Unassigned')}</span></summary><div class="fields">
       ${formField('Title', 'title', item.title, `maxlength="180" required${existing ? '' : ' autofocus'}`)}
-      <label>Project<select name="project" required ${item.parent_id ? 'disabled' : ''}><option value="">Select a project</option>${projectChoices.map(name => option(name, item.project)).join('')}</select>
+      <label>Project<select name="project" required ${projectLocked ? 'disabled' : ''}><option value="">Select a project</option>${projectChoices.map(name => option(name, item.project)).join('')}</select>${existing && item.parent_id && !projectLocked ? '<small>Changes this item’s project. Its parent and dependencies stay linked.</small>' : ''}
       ${projectChoices.length ? '' : '<small>Ask a super admin to create a project first.</small>'}</label>
       ${picker('Type', 'type', types, item.type || 'Task')}
       <label>Assignee<select name="owner">${option('', item.owner || '', 'Unassigned')}${assigneeChoices.map(name => option(name, item.owner)).join('')}</select></label>
@@ -545,11 +564,16 @@ function fillDrawer(item, redraw = false) {
       ${picker('Priority', 'priority', priorities, item.priority || 'Medium')}
       ${formField('Due date', 'due', item.due, 'type="date"')}
       ${item.parent_id ? `<fieldset class="wide subtask-dependencies"><legend>Depends on</legend><p class="hint">Select subtasks that should finish first.</p>${siblings.filter(candidate => candidate.id !== item.id).map(candidate => `<label><input type="checkbox" name="dependencyIds" value="${candidate.id}" ${(item.dependencyIds || []).includes(candidate.id) ? 'checked' : ''}>${ref(candidate.id)} · ${esc(candidate.title)}</label>`).join('') || '<small>No other subtasks yet.</small>'}</fieldset>` : ''}
-    </div></details><p class="form-error" role="alert"></p><div class="dialog-foot"><button type="button" class="button secondary" data-action="${dialog.itemTrail?.length ? 'back-to-parent' : 'close'}">${dialog.itemTrail?.length ? 'Back to parent' : existing ? 'Close' : 'Cancel'}</button><button class="button primary">${existing ? 'Save changes' : item.parent_id ? 'Create subtask' : 'Create item'}</button></div></form>
+    </div></details><p class="form-error" role="alert"></p><div class="dialog-foot"><button type="button" class="button secondary" data-action="${dialog.itemTrail?.length ? 'back-to-parent' : 'close'}">${dialog.itemTrail?.length ? 'Back to ' + ref(dialog.itemTrail.at(-1).id) : existing ? 'Close' : 'Cancel'}</button><button class="button primary">${existing ? 'Save changes' : item.parent_id ? 'Create subtask' : 'Create item'}</button></div></form>
     ${existing ? `<aside class="item-review" aria-label="Discussion and subtasks">${subtaskPanel(item)}${timeline(item)}</aside>` : ''}</div>`
   const form = $('#item-form')
   form.addEventListener('invalid', event => { const details = event.target.closest('details'); if (details) details.open = true }, true)
   bindLinkPreviews(dialog)
+  form.querySelectorAll('input[name="dependencyIds"]').forEach(input => input.addEventListener('change', () => {
+    const dependencyIds = [...form.querySelectorAll('input[name="dependencyIds"]:checked')].map(input => Number(input.value))
+    const panel = $('#subtask-panel')
+    if (panel) panel.outerHTML = subtaskPanel({ ...item, dependencyIds })
+  }))
 
   const renderImages = () => {
     if (!form.isConnected) return
@@ -720,8 +744,8 @@ function fillDrawer(item, redraw = false) {
   form.addEventListener('submit', async event => {
     event.preventDefault()
     const values = Object.fromEntries(new FormData(form))
+    if (projectLocked) values.project = item.project
     if (item.parent_id) {
-      values.project = item.project
       values.parentId = item.parent_id
       values.dependencyIds = [...form.querySelectorAll('input[name="dependencyIds"]:checked')].map(input => Number(input.value))
     }
@@ -992,6 +1016,7 @@ document.addEventListener('click', async event => {
     case 'add-subtask': return editSubtask($('#item-dialog').ticket)
     case 'back-to-parent': return returnToParent()
     case 'edit-subtask': return editSubtask($('#item-dialog').ticket, Number(button.dataset.subtaskId))
+    case 'open-dependency': return editSubtask($('#item-dialog').ticket, Number(button.dataset.subtaskId), 'dependency')
     case 'retry-workspace':
       button.disabled = true
       try { await refresh() } catch (error) { notify(error.message) }

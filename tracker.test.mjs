@@ -34,6 +34,7 @@ test('ticket read uses one query and preserves timeline and attachment ordering'
         id: 12, title: 'Ticket details',
         events: JSON.stringify([{ id: 1, body: 'Created' }, { id: 3, body: 'Comment' }]),
         images: [{ id: 4, filename: 'second.png' }, { id: 2, filename: 'first.png' }],
+        dependencyIds: '[8,5]', dependencies: JSON.stringify([{ id: 8, title: 'Second dependency' }, { id: 5, title: 'First dependency' }]),
       }
     },
   }, 12)
@@ -41,6 +42,7 @@ test('ticket read uses one query and preserves timeline and attachment ordering'
   assert.equal(ticket.title, 'Ticket details')
   assert.deepEqual(ticket.events.map(event => event.id), [3, 1])
   assert.deepEqual(ticket.images.map(image => image.id), [2, 4])
+  assert.deepEqual(ticket.dependencies.map(item => item.id), [5, 8])
   await assert.rejects(readTicket({ one: async () => undefined }, 404), { status: 404 })
 })
 
@@ -312,6 +314,8 @@ test('subtasks preserve assignment, dependencies and independent progress', mysq
   const b = (await create({ title: 'UI integration', parentId: parent.id, team: 'Frontend', dependencyIds: [a.id] })).data
   assert.equal(b.parent_id, parent.id)
   assert.deepEqual(b.dependencyIds, [a.id])
+  assert.equal(b.dependencies[0].id, a.id)
+  assert.equal(b.dependencies[0].title, a.title)
   const path = id => '/api/items/' + id
   let detail = (await app.request(path(parent.id))).data
   assert.equal(detail.subtasks.length, 2)
@@ -346,6 +350,36 @@ test('subtasks preserve assignment, dependencies and independent progress', mysq
     app.request(path(b.id), 'PATCH', { ...saved.data, dependencyIds: [a.id] }),
   ])
   assert.deepEqual(racingDependencies.map(result => result.status).sort(), [200, 400])
+})
+
+test('only admins can change existing item projects, including subtasks, without changing links', mysqlTests, async t => {
+  const app = await start(await testDatabase(t))
+  t.after(() => app.close())
+  const parent = (await app.request('/api/items', 'POST', { title: 'Parent', project: 'Billing' })).data
+  const sibling = (await app.request('/api/items', 'POST', { title: 'Dependency', project: 'Billing', parentId: parent.id })).data
+  const child = (await app.request('/api/items', 'POST', { title: 'Child', project: 'Billing', parentId: parent.id, dependencyIds: [sibling.id], description: 'Keep description' })).data
+  const moved = await app.request('/api/items/' + child.id, 'PATCH', { ...child, project: 'Platform' })
+  assert.equal(moved.status, 200)
+  assert.equal(moved.data.project, 'Platform')
+  assert.equal(moved.data.parent_id, parent.id)
+  assert.deepEqual(moved.data.dependencyIds, [sibling.id])
+  assert.equal(moved.data.description, child.description)
+  assert.match(moved.data.events[0].body, /Project: Billing → Platform/)
+  assert.equal((await app.request('/api/items/' + parent.id)).data.project, 'Billing')
+  assert.equal((await app.request('/api/items/' + child.id, 'PATCH', { ...moved.data, project: 'Missing' })).status, 400)
+  assert.equal((await app.request('/api/items/' + child.id, 'PATCH', { ...child, project: 'Design' })).status, 409)
+  const teammate = { username: 'project-member', name: 'Project Member', password: 'temporary project test password' }
+  await app.request('/api/users', 'POST', teammate)
+  const member = app.client()
+  await member.request('/api/session', 'POST', teammate)
+  await member.request('/api/password', 'POST', { currentPassword: teammate.password, password: 'replacement project test password' })
+  assert.equal((await member.request('/api/items/' + child.id, 'PATCH', { ...moved.data, project: 'Design' })).status, 403)
+  const edited = await member.request('/api/items/' + child.id, 'PATCH', { ...moved.data, title: 'Member edit' })
+  assert.equal(edited.status, 200)
+  assert.equal(edited.data.project, 'Platform')
+  const movedParent = await app.request('/api/items/' + parent.id, 'PATCH', { ...parent, project: 'Design' })
+  assert.equal(movedParent.status, 200)
+  assert.equal((await app.request('/api/items/' + child.id)).data.project, 'Platform')
 })
 
 test('an issue preserves discussion, time, resolution and history across restart', mysqlTests, async t => {

@@ -12,6 +12,8 @@ Use the header hamburger button to hide or show the sidebar on desktop and give 
 
 Items open in a large centered review popup. Description and discussion appear side by side on desktop, with larger writing areas; the remaining fields are under **Item details**. Subtasks use the same review view, including their own comments and images. **Back to parent** restores the parent's unsaved fields and pending comment. On smaller screens the review panels stack vertically.
 
+The review panel shows both child subtasks and the selected **Depends on** items, with their assignees, statuses, and completion counts. Click a dependency to review it in the same popup and return with your draft preserved. Dependencies remain links between sibling items; opening or editing one does not turn it into a child subtask.
+
 Paste `https://`, `http://`, or `www.` links into descriptions and comments. Descriptions and comment drafts show a live clickable preview; posted comments keep their links clickable. Links open in a new tab. Text remains editable as plain text, and pasted HTML is displayed safely as text.
 
 A resolution is required for **In review** and **Done**, including subtasks. Moving a board card to either status without a resolution opens the item editor so you can enter one before saving.
@@ -97,6 +99,8 @@ Only the super admin can manage accounts. Members can view and update all projec
 ## Create projects and move incidents
 
 Select the **+** beside **Projects** as super admin to add an option to the **Project** dropdown. The migration registers projects from existing work items. For CSV import, create any additional projects before uploading the file.
+
+Super admins can change the **Project** in an existing item's **Item details**, including subtasks. This moves only the selected item; parent, child and dependency links stay intact. Members can edit other item details but cannot move existing items between projects. Project changes are recorded in activity history.
 
 On **Board**, drag a card into the destination column, or use its **Move to…** dropdown with a keyboard or touch screen. Moving a card records a status change in its activity. Moving to **Done** opens the item for a resolution when one is missing.
 

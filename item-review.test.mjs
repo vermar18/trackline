@@ -54,3 +54,35 @@ test('navigation waits for an in-flight image read without discarding the parent
   assert.equal(dialog.itemTrail[0], parent)
   assert.match(message, /image to finish/)
 })
+
+test('editing a linked dependency updates its summary without adding it as a child subtask', () => {
+  const parent = { id: 46, parent_id: 36, description: 'Unsaved edit', dependencyIds: [39], subtasks: [],
+    dependencies: [{ id: 39, parent_id: 36, title: 'Credit rules', status: 'To do' }] }
+  let restored
+  const dialog = { itemTrail: [parent], releaseDraft() {} }
+  const context = { $: () => dialog, fillDrawer: item => { restored = item } }
+  runInNewContext(navigation, context)
+  context.returnToParent({ id: 39, parent_id: 36, title: 'Credit rules reviewed', status: 'Done' })
+  assert.equal(restored.subtasks.length, 0)
+  assert.equal(restored.dependencies[0].status, 'Done')
+  assert.equal(restored.description, 'Unsaved edit')
+})
+
+test('selected dependencies appear in the review panel even when the item has no children', () => {
+  const panelSource = source.slice(source.indexOf('function dependencyItems('), source.indexOf('async function editSubtask('))
+  const context = { workspace: { items: [{ id: 38, title: 'Retention rules', status: 'Done', owner: 'Reviewer' }] },
+    ref: id => 'TL-' + id, esc: value => String(value ?? ''), icon: () => '', shortDate: value => value,
+    statusPill: value => `<span>${value}</span>` }
+  runInNewContext(panelSource, context)
+  const html = context.subtaskPanel({ id: 46, parent_id: 36, subtasks: [], dependencyIds: [39, 38],
+    dependencies: [{ id: 39, title: 'Credit rules', status: 'To do', owner: 'Developer' }] })
+  assert.match(html, /2 linked dependencies/)
+  assert.match(html, /Depends on/)
+  assert.match(html, /Credit rules/)
+  assert.match(html, /Retention rules/)
+  assert.match(html, /1 of 2 completed/)
+  assert.match(html, /data-action="open-dependency"/)
+  assert.doesNotMatch(html, /data-action="edit-subtask"/)
+  const cleared = context.subtaskPanel({ dependencyIds: [], dependencies: [{ id: 39, title: 'Unselected item' }] })
+  assert.doesNotMatch(cleared, /Unselected item/)
+})
