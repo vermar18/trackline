@@ -244,6 +244,7 @@ function routeTo(next, values = {}, replace = false) {
 function filteredItems() {
   const query = filters.search.toLowerCase().trim()
   return workspace.items.filter(item =>
+    (view !== 'board' || !item.parent_id) &&
     (view === 'archive' ? item.archived : !item.archived) &&
     (!filters.project || projectMatches(item.project, filters.project)) &&
     (!filters.status || item.status === filters.status) &&

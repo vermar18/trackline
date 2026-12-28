@@ -102,6 +102,8 @@ Select the **+** beside **Projects** as super admin to add an option to the **Pr
 
 Super admins can change the **Project** in an existing item's **Item details**, including subtasks. This moves only the selected item; parent, child and dependency links stay intact. Members can edit other item details but cannot move existing items between projects. Project changes are recorded in activity history.
 
+The **Board** shows only top-level work items. Subtasks remain available inside their parent item's review popup and in **All work**. Board counts, filters and CSV export follow the same top-level-only selection.
+
 On **Board**, drag a card into the destination column, or use its **Move to…** dropdown with a keyboard or touch screen. Moving a card records a status change in its activity. Moving to **Done** opens the item for a resolution when one is missing.
 
 ## What the workflow needs

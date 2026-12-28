@@ -35,3 +35,27 @@ test('archive and active views separate items while preserving project and searc
   state.view = 'overview'
   assert.deepEqual(Array.from(state.filteredItems(), item => item.id), [2])
 })
+
+test('board excludes subtasks from cards, counts and export while other views retain them', () => {
+  const source = readFileSync(new URL('./public/app.js', import.meta.url), 'utf8')
+  const filter = source.slice(source.indexOf('function filteredItems()'), source.indexOf('function renderNav()'))
+  const parent = { id: 1, title: 'Parent', project: 'Billing', parent_id: null, description: '', resolution: '', owner: '' }
+  const child = { ...parent, id: 2, title: 'Child', parent_id: 1 }
+  const state = {
+    workspace: { items: [parent, child, { ...child, id: 3, archived: true }] },
+    filters: { search: '' }, view: 'board', matchesDue: () => true,
+    projectMatches: (a, b) => a === b, ref: String,
+  }
+  runInNewContext(filter, state)
+  assert.deepEqual(Array.from(state.filteredItems(), item => item.id), [1])
+  state.filters.search = 'child'
+  assert.equal(state.filteredItems().length, 0)
+  state.view = 'work'
+  assert.deepEqual(Array.from(state.filteredItems(), item => item.id), [2])
+  state.filters.search = ''
+  assert.deepEqual(Array.from(state.filteredItems(), item => item.id), [1, 2])
+  state.view = 'archive'
+  assert.deepEqual(Array.from(state.filteredItems(), item => item.id), [3])
+  assert.equal(child.parent_id, parent.id)
+  assert.equal(state.workspace.items.length, 3)
+})
