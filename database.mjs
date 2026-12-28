@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { PrismaMariaDb } from '@prisma/adapter-mariadb'
 import rdsProfiles from 'aws-ssl-profiles'
 import { PrismaClient } from './generated/prisma/client.ts'
+import { databaseUrl } from './database-url.mjs'
 
 export function connectDatabase(config) {
   const adapter = new PrismaMariaDb({ ...config, connectionLimit: 4, connectTimeout: 5000, acquireTimeout: 8000 })
@@ -32,9 +33,7 @@ export function connectDatabase(config) {
 }
 
 export async function mysqlConfig(env = process.env) {
-  if (!env.DATABASE_URL) throw new Error('Set DATABASE_URL to a MySQL connection URL.')
-  let url
-  try { url = new URL(env.DATABASE_URL) } catch { throw new Error('Invalid MySQL DATABASE_URL.') }
+  const url = new URL(databaseUrl(env))
   const database = url.pathname.slice(1)
   if (url.protocol !== 'mysql:' || !url.hostname || !url.username || !/^[A-Za-z0-9_]+$/.test(database)) {
     throw new Error('Use a MySQL URL with a username, hostname, and database name.')

@@ -44,6 +44,17 @@ mysql://USER:PASSWORD@HOST:3306/trackline
 
 URL-encode special characters in the username or password. For a remote database use TLS. For Prisma migrations, append `?sslaccept=strict&sslcert=URL_ENCODED_CA_FILE_PATH` when a CA file is required, using an absolute path on the machine running the migration. For the Trackline runtime, an RDS endpoint uses the RDS CA bundle automatically. Other hosts use the system trust store or a custom CA supplied in `DATABASE_SSL_CA`.
 
+To avoid manually encoding a password, use a valid URL with a placeholder password and set the actual, unencoded password separately in the ignored `.env` file:
+
+```dotenv
+DATABASE_URL='mysql://USER:placeholder@HOST:3306/trackline'
+DATABASE_PASSWORD='your actual password here'
+```
+
+`DATABASE_PASSWORD` overrides the URL password and is encoded automatically for both the application and Prisma migrations. Keep its exact characters, including any literal backslashes, percent signs or spaces; do not URL-encode this separate value. Quote `.env` values so `#` is not interpreted as a comment. Existing percent-encoded `DATABASE_URL` credentials also work without this override and are decoded only once. Usernames inside the URL still need URL encoding. A raw `#` inside the URL password is rejected with a configuration message instead of silently using the wrong connection details.
+
+In Amplify, set `DATABASE_PASSWORD` alongside the placeholder URL, or add it to the same Secrets Manager JSON as `DATABASE_URL`. If a Secrets Manager secret is configured, its credentials take precedence together. Shell overrides for a different database must set or unset `DATABASE_PASSWORD` as well as `DATABASE_URL`.
+
 Local commands load `DATABASE_URL` from the project's ignored `.env` file. A connection URL already set in the shell takes precedence, so you can use separate migration and runtime credentials as shown below.
 
 From PowerShell on a machine that can connect to the database:

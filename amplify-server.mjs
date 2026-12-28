@@ -12,6 +12,7 @@ const origin = process.env.TRACKLINE_ORIGIN || runtimeConfig.origin
 const secretArn = process.env.TRACKLINE_DATABASE_SECRET_ARN || runtimeConfig.secretArn
 let databaseUrl = process.env.DATABASE_URL || runtimeConfig.databaseUrl
 let databaseCaPem = process.env.DATABASE_CA_PEM || runtimeConfig.databaseCaPem
+let databasePassword = process.env.DATABASE_PASSWORD ?? runtimeConfig.databasePassword
 
 try {
   if (secretArn) {
@@ -20,11 +21,12 @@ try {
     const secret = JSON.parse(response.SecretString)
     databaseUrl = secret.DATABASE_URL
     databaseCaPem = secret.DATABASE_CA_PEM
+    databasePassword = secret.DATABASE_PASSWORD
   }
   if (!databaseUrl) {
     throw new Error('No database connection URL found. Set DATABASE_URL or TRACKLINE_DATABASE_SECRET_ARN in Amplify environment variables.')
   }
-  const config = await mysqlConfig({ DATABASE_URL: databaseUrl, DATABASE_CA_PEM: databaseCaPem })
+  const config = await mysqlConfig({ DATABASE_URL: databaseUrl, DATABASE_PASSWORD: databasePassword, DATABASE_CA_PEM: databaseCaPem })
   startServer(connectDatabase(config), { host: '0.0.0.0', port: 3000, origin })
 } catch (error) {
   console.error('Trackline could not load its database configuration:', error.code || error.name || error.message)
