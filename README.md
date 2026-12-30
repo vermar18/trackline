@@ -115,6 +115,10 @@ Super admins can change the **Project** in an existing item's **Item details**, 
 
 The **Board** shows only top-level work items. Subtasks remain available inside their parent item's review popup and in **All work**. Board counts, filters and CSV export follow the same top-level-only selection.
 
+Search accepts exact task or subtask IDs such as `TL-046`, `TL-46`, `#46` or `46`, ignoring casing and leading zeros. In **All work**, a subtask ID shows that subtask directly. On the **Board**, it shows the subtask's parent item, where the subtask can be opened. Existing project, status and archive filters still apply.
+
+Moving an item into **In review** requires all of its child subtasks to be **Done**. A popup lists the pending task IDs when the move is blocked. This applies to board moves, item edits and API updates, including subtasks that have their own children. Items without children can enter review normally; a resolution is still required. Existing items already in review remain editable.
+
 On **Board**, drag a card into the destination column, or use its **Move to…** dropdown with a keyboard or touch screen. Moving a card records a status change in its activity. Moving to **Done** opens the item for a resolution when one is missing.
 
 ## What the workflow needs

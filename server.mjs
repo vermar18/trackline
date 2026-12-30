@@ -81,6 +81,15 @@ export function requireResolution(status, resolution) {
   }
 }
 
+export async function requireSubtasksDone(connection, id, previousStatus, nextStatus) {
+  if (nextStatus !== 'In review' || previousStatus === 'In review') return
+  const pending = await connection.query("SELECT id FROM items WHERE parent_id=? AND status<>'Done' ORDER BY id FOR UPDATE", [id])
+  if (!pending.length) return
+  const pendingSubtaskIds = pending.map(item => Number(item.id))
+  throw Object.assign(new Error(`Cannot move this item to In review. Complete these subtasks first: ${pendingSubtaskIds.map(id => 'TL-' + String(id).padStart(3, '0')).join(', ')}.`),
+    { status: 400, code: 'PENDING_SUBTASKS', pendingSubtaskIds })
+}
+
 function itemFields(value) {
   if (!value || typeof value !== 'object') bad('Expected a work item.')
   const item = Object.fromEntries(columns.map(key => [key, field(value[key], ['description', 'resolution'].includes(key) ? 10000 : 180)]))
@@ -496,6 +505,7 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
           const current = await get(connection, id, true)
           if (value?.version !== current.version) bad('This item changed since you opened it. Refresh or reopen it before trying again.', 409)
           if (!statuses.includes(value.status)) bad('Choose a valid status.')
+          await requireSubtasksDone(connection, id, current.status, value.status)
           requireResolution(value.status, current.resolution)
           if (value.status === current.status) return current
           const updated = now()
@@ -516,6 +526,7 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
           if (value?.version !== current.version) bad('This item changed since you opened it. Refresh or reopen it before trying again.', 409)
           const statusOnly = match[2] === '/status'
           if (statusOnly && !statuses.includes(value.status)) bad('Choose a valid status.')
+          await requireSubtasksDone(connection, id, current.status, value?.status ?? current.status)
           if (statusOnly) requireResolution(value.status, current.resolution)
           const item = statusOnly ? { ...current, status: value.status } : itemFields(apiUser ? { ...current, ...value } : value)
           const update = !statusOnly && value.update
@@ -589,7 +600,8 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
         request.resume()
       }
       if (!error.status) console.error('Trackline request failed:', error.code || error.name, error.message)
-      send(error.status || 500, { error: error.status ? error.message : (error.code ? `Database connection failed (${error.code}).` : (error.message || 'The tracker could not complete this request.')) })
+      send(error.status || 500, { error: error.status ? error.message : (error.code ? `Database connection failed (${error.code}).` : (error.message || 'The tracker could not complete this request.')),
+        ...(error.code === 'PENDING_SUBTASKS' ? { code: error.code, pendingSubtaskIds: error.pendingSubtaskIds } : {}) })
     }
   }
 }

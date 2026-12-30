@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import test from 'node:test'
-import { createRequestHandler, readTicket, requireResolution, isArchived } from './server.mjs'
+import { createRequestHandler, readTicket, requireResolution, requireSubtasksDone, isArchived } from './server.mjs'
 import { connectDatabase, mysqlConfig } from './database.mjs'
 import { createAuth } from './auth.mjs'
 import { encodeCSV, parseImport } from './public/csv.js'
@@ -44,6 +44,27 @@ test('ticket read uses one query and preserves timeline and attachment ordering'
   assert.deepEqual(ticket.images.map(image => image.id), [2, 4])
   assert.deepEqual(ticket.dependencies.map(item => item.id), [5, 8])
   await assert.rejects(readTicket({ one: async () => undefined }, 404), { status: 404 })
+})
+
+test('review transition requires all child subtasks done and reports their IDs', async () => {
+  let calls = 0
+  const connection = { async query(sql, args) {
+    calls++
+    assert.match(sql, /parent_id=\? AND status<>'Done'.*FOR UPDATE/)
+    assert.deepEqual(args, [7])
+    return [{ id: 12 }, { id: 105 }]
+  } }
+  await assert.rejects(requireSubtasksDone(connection, 7, 'To do', 'In review'), error => {
+    assert.equal(error.status, 400)
+    assert.equal(error.code, 'PENDING_SUBTASKS')
+    assert.deepEqual(error.pendingSubtaskIds, [12, 105])
+    assert.match(error.message, /TL-012, TL-105/)
+    return true
+  })
+  for (const status of ['To do', 'In progress', 'Blocked', 'Done']) await requireSubtasksDone(connection, 7, 'To do', status)
+  await requireSubtasksDone(connection, 7, 'In review', 'In review')
+  assert.equal(calls, 1)
+  await requireSubtasksDone({ query: async () => [] }, 7, 'Blocked', 'In review')
 })
 
 async function testDatabase(t) {
@@ -350,6 +371,46 @@ test('subtasks preserve assignment, dependencies and independent progress', mysq
     app.request(path(b.id), 'PATCH', { ...saved.data, dependencyIds: [a.id] }),
   ])
   assert.deepEqual(racingDependencies.map(result => result.status).sort(), [200, 400])
+})
+
+test('review blocks pending subtasks through board, form and key API without changing data', mysqlTests, async t => {
+  const app = await start(await testDatabase(t))
+  t.after(() => app.close())
+  const create = async value => (await app.request('/api/items', 'POST', { project: 'Billing', ...value })).data
+  const parent = await create({ title: 'Review gate', resolution: 'Verified work' })
+  const child = await create({ title: 'Pending child', parentId: parent.id, status: 'In progress' })
+  const reviewing = await create({ title: 'Reviewing child', parentId: parent.id, status: 'In review', resolution: 'Verified' })
+  const done = await create({ title: 'Done child', parentId: parent.id, status: 'Done', resolution: 'Verified' })
+  const path = '/api/items/' + parent.id
+  const key = (await app.request('/api/keys', 'POST', { name: 'Review gate test', scope: 'write' })).data.key
+  const keyPatch = async body => {
+    const response = await fetch(app.origin + path, { method: 'PATCH', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    return { status: response.status, data: await response.json() }
+  }
+  for (const result of [
+    await app.request(path + '/status?summary=1', 'PATCH', { version: parent.version, status: 'In review' }),
+    await app.request(path + '/status', 'PATCH', { version: parent.version, status: 'In review' }),
+    await app.request(path, 'PATCH', { ...parent, status: 'In review', update: { kind: 'Comment', body: 'Must not be posted' } }),
+    await keyPatch({ version: parent.version, status: 'In review' }),
+  ]) {
+    assert.equal(result.status, 400)
+    assert.equal(result.data.code, 'PENDING_SUBTASKS')
+    assert.deepEqual(result.data.pendingSubtaskIds, [child.id, reviewing.id])
+    assert.ok(!result.data.pendingSubtaskIds.includes(done.id))
+  }
+  let current = (await app.request(path)).data
+  assert.equal(current.version, parent.version)
+  assert.equal(current.status, 'To do')
+  assert.equal(current.events.length, 4)
+  for (const task of [child, reviewing]) assert.equal((await app.request('/api/items/' + task.id, 'PATCH', { ...task, status: 'Done', resolution: 'Verified' })).status, 200)
+  for (const suffix of ['/status?summary=1', '/status', '']) {
+    const result = await app.request(path + suffix, 'PATCH', { ...current, status: 'In review' })
+    assert.equal(result.status, 200)
+    current = (await app.request(path)).data
+    assert.equal(current.status, 'In review')
+    current = (await app.request(path, 'PATCH', { ...current, status: 'In progress' })).data
+  }
+  assert.equal((await keyPatch({ version: current.version, status: 'In review' })).status, 200)
 })
 
 test('only admins can change existing item projects, including subtasks, without changing links', mysqlTests, async t => {

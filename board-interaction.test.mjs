@@ -86,6 +86,18 @@ for (const status of ['In review', 'Done']) test(`${status} opens the resolution
   assert.equal(state.drawer.status, status)
 })
 
+test('review with pending subtasks shows their IDs before opening the resolution form', async () => {
+  let message
+  const state = boardState(async () => ({ id: 1, subtasks: [{ id: 2, status: 'In progress' }, { id: 3, status: 'Done' }, { id: 4, status: 'In review' }] }))
+  state.showReviewBlockers = text => { message = text }
+  await state.moveBoardItem(state.item, 'In review')
+  assert.equal(state.item.status, 'To do')
+  assert.equal(state.drawer, undefined)
+  assert.match(message, /TL-2, TL-4/)
+  assert.doesNotMatch(message, /TL-3/)
+  assert.equal(state.movingItems.size, 0)
+})
+
 test('a drop changes status and suppresses the release click while the next normal click still opens the card', () => {
   const handlers = new Map()
   const main = { addEventListener: (type, handler) => handlers.set(type, handler) }

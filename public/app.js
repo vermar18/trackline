@@ -73,10 +73,21 @@ async function api(path, method = 'GET', body) {
     if (response.status === 401 && session) showAccount()
     const message = response.status === 413 ? 'The server rejected an upload because it is too large. Try fewer or smaller attachments.'
       : `Trackline returned HTTP ${response.status}. Your draft is still open.`
+    if (result?.code === 'PENDING_SUBTASKS') showReviewBlockers(result.error)
     throw Object.assign(new Error(result?.error || message), { status: response.status })
   }
   if (result === null) throw new Error('Trackline returned an empty or unreadable response. Check the incident before retrying. Your draft is still open.')
   return result
+}
+
+function showReviewBlockers(message) {
+  const popup = document.createElement('dialog')
+  popup.className = 'modal'
+  popup.setAttribute('aria-label', 'Subtasks must be completed')
+  popup.innerHTML = `<div class="dialog-head"><h2>Subtasks still pending</h2></div><p class="hint" style="margin-top:20px" role="alert">${esc(message)}</p><form method="dialog" class="dialog-foot"><button class="button primary">OK</button></form>`
+  popup.addEventListener('close', () => popup.remove(), { once: true })
+  document.body.append(popup)
+  popup.showModal()
 }
 
 async function uploadImages(images, onProgress) {
@@ -243,6 +254,9 @@ function routeTo(next, values = {}, replace = false) {
 }
 function filteredItems() {
   const query = filters.search.toLowerCase().trim()
+  const idMatch = /^(?:tl[\s-]*|#)?(\d+)$/.exec(query)
+  const searchedId = idMatch ? Number(idMatch[1]) : null
+  const searchedChild = view === 'board' && idMatch ? workspace.items.find(item => item.id === searchedId) : null
   return workspace.items.filter(item =>
     (view !== 'board' || !item.parent_id) &&
     (view === 'archive' ? item.archived : !item.archived) &&
@@ -253,7 +267,8 @@ function filteredItems() {
     (!filters.priority || item.priority === filters.priority) &&
     matchesDue(item, filters.due) &&
     (!filters.focus || focusChecks[filters.focus](item)) &&
-    (!query || [ref(item.id), item.title, item.description, item.resolution, item.owner, item.project].some(value => value.toLowerCase().includes(query))))
+    (!query || (idMatch ? item.id === searchedId || item.id === searchedChild?.parent_id
+      : [ref(item.id), item.title, item.description, item.resolution, item.owner, item.project].some(value => String(value ?? '').toLowerCase().includes(query)))))
 }
 function renderNav() {
   $('#new-project').hidden = session.role !== 'admin'
@@ -875,6 +890,11 @@ async function moveBoardItem(item, status) {
     if (['In review', 'Done'].includes(status) && !item.resolution.trim()) {
       const detail = await api(`/api/items/${item.id}`)
       if (view !== 'board' || document.querySelector('dialog[open]')) return
+      const pending = (detail.subtasks || []).filter(child => child.status !== 'Done')
+      if (status === 'In review' && pending.length) {
+        showReviewBlockers(`Cannot move this item to In review. Complete these subtasks first: ${pending.map(child => ref(child.id)).join(', ')}.`)
+        return
+      }
       fillDrawer({ ...detail, status })
       $('#item-form').elements.resolution.focus()
       return
@@ -1078,7 +1098,7 @@ $('#project-form').addEventListener('submit', event => {
   })
 })
 $('#search').addEventListener('input', event => {
-  const next = ['work', 'board'].includes(view) ? view : 'work'
+  const next = ['work', 'board', 'archive'].includes(view) ? view : 'work'
   routeTo(next, { ...filters, search: event.target.value }, next === view)
 })
 $('#import-form').addEventListener('submit', event => {
