@@ -82,7 +82,25 @@ test('selected dependencies appear in the review panel even when the item has no
   assert.match(html, /Retention rules/)
   assert.match(html, /1 of 2 completed/)
   assert.match(html, /data-action="open-dependency"/)
+  assert.doesNotMatch(html, /data-action="add-subtask"/)
   assert.doesNotMatch(html, /data-action="edit-subtask"/)
   const cleared = context.subtaskPanel({ dependencyIds: [], dependencies: [{ id: 39, title: 'Unselected item' }] })
   assert.doesNotMatch(cleared, /Unselected item/)
+})
+
+test('subtasks cannot open a nested creation form, but existing nested items remain accessible', async () => {
+  let message
+  const context = { notify: text => { message = text }, $: () => assert.fail('Creation must stop before accessing the dialog') }
+  runInNewContext(navigation, context)
+  await context.editSubtask({ id: 2, parent_id: 1 })
+  assert.match(message, /Subtasks cannot contain other subtasks/)
+  const panelSource = source.slice(source.indexOf('function dependencyItems('), source.indexOf('async function editSubtask('))
+  const panel = { workspace: { items: [] }, ref: id => 'TL-' + id, esc: value => String(value ?? ''), icon: () => '', shortDate: String, statusPill: String }
+  runInNewContext(panelSource, panel)
+  assert.match(panel.subtaskPanel({ id: 2, parent_id: 1 }), /id="subtask-panel" hidden/)
+  const html = panel.subtaskPanel({ id: 2, parent_id: 1, subtasks: [{ id: 3, title: 'Existing nested child', status: 'To do' }] })
+  assert.match(html, /Existing nested child/)
+  assert.match(html, /data-action="edit-subtask"/)
+  assert.doesNotMatch(html, /data-action="add-subtask"/)
+  assert.match(panel.subtaskPanel({ id: 1 }), /data-action="add-subtask"/)
 })

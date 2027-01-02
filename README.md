@@ -113,7 +113,7 @@ Select the **+** beside **Projects** as super admin to add an option to the **Pr
 
 Super admins can change the **Project** in an existing item's **Item details**, including subtasks. This moves only the selected item; parent, child and dependency links stay intact. Members can edit other item details but cannot move existing items between projects. Project changes are recorded in activity history.
 
-The **Board** shows only top-level work items. Subtasks remain available inside their parent item's review popup and in **All work**. Board counts, filters and CSV export follow the same top-level-only selection.
+The **Board** shows only top-level work items. Subtasks remain available inside their parent item's review popup and in **All work**. Board counts, filters and CSV export follow the same top-level-only selection. Only top-level items can create subtasks; subtasks cannot contain additional subtasks. Existing nested items remain accessible for review and editing.
 
 Search accepts exact task or subtask IDs such as `TL-046`, `TL-46`, `#46` or `46`, ignoring casing and leading zeros. In **All work**, a subtask ID shows that subtask directly. On the **Board**, it shows the subtask's parent item, where the subtask can be opened. Existing project, status and archive filters still apply.
 

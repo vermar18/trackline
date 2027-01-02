@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import test from 'node:test'
-import { createRequestHandler, readTicket, requireResolution, requireSubtasksDone, isArchived } from './server.mjs'
+import { createRequestHandler, readTicket, requireResolution, requireSubtasksDone, requireTopLevelParent, isArchived } from './server.mjs'
 import { connectDatabase, mysqlConfig } from './database.mjs'
 import { createAuth } from './auth.mjs'
 import { encodeCSV, parseImport } from './public/csv.js'
@@ -44,6 +44,16 @@ test('ticket read uses one query and preserves timeline and attachment ordering'
   assert.deepEqual(ticket.images.map(image => image.id), [2, 4])
   assert.deepEqual(ticket.dependencies.map(item => item.id), [5, 8])
   await assert.rejects(readTicket({ one: async () => undefined }, 404), { status: 404 })
+})
+
+test('only top-level work items can be parents of new subtasks', () => {
+  assert.doesNotThrow(() => requireTopLevelParent({ id: 1, parent_id: null }))
+  assert.doesNotThrow(() => requireTopLevelParent({ id: 1 }))
+  assert.throws(() => requireTopLevelParent({ id: 2, parent_id: 1 }), error => {
+    assert.equal(error.status, 400)
+    assert.match(error.message, /Subtasks cannot contain other subtasks/)
+    return true
+  })
 })
 
 test('review transition requires all child subtasks done and reports their IDs', async () => {
@@ -371,6 +381,28 @@ test('subtasks preserve assignment, dependencies and independent progress', mysq
     app.request(path(b.id), 'PATCH', { ...saved.data, dependencyIds: [a.id] }),
   ])
   assert.deepEqual(racingDependencies.map(result => result.status).sort(), [200, 400])
+})
+
+test('nested subtask creation is rejected for sessions and API keys without saving an item', mysqlTests, async t => {
+  const app = await start(await testDatabase(t))
+  t.after(() => app.close())
+  const parent = (await app.request('/api/items', 'POST', { title: 'Parent', project: 'Billing' })).data
+  const child = (await app.request('/api/items', 'POST', { title: 'Child', project: 'Billing', parentId: parent.id })).data
+  const body = { title: 'Forbidden nested task', project: 'Billing', parentId: child.id }
+  const rejected = await app.request('/api/items', 'POST', body)
+  assert.equal(rejected.status, 400)
+  assert.match(rejected.data.error, /Subtasks cannot contain other subtasks/)
+  const key = (await app.request('/api/keys', 'POST', { name: 'Nested task regression', scope: 'write' })).data.key
+  const response = await fetch(app.origin + '/api/items', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  assert.equal(response.status, 400)
+  assert.match((await response.json()).error, /Subtasks cannot contain other subtasks/)
+  const workspace = (await app.request('/api/workspace')).data
+  assert.equal(workspace.items.length, 2)
+  const detail = (await app.request('/api/items/' + child.id)).data
+  assert.equal(detail.parent_id, parent.id)
+  assert.equal(detail.subtasks.length, 0)
+  assert.equal(detail.events.length, 1)
+  assert.equal((await app.request('/api/items/' + child.id, 'PATCH', { ...detail, title: 'Editable subtask' })).status, 200)
 })
 
 test('review blocks pending subtasks through board, form and key API without changing data', mysqlTests, async t => {

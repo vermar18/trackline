@@ -479,8 +479,9 @@ function linkedItemRow(child, action, waiting = []) {
 function subtaskPanel(item) {
   const children = item.subtasks || []
   const dependencies = dependencyItems(item)
+  if (item.parent_id && !children.length && !dependencies.length) return '<section id="subtask-panel" hidden></section>'
   const done = children.filter(child => child.status === 'Done').length
-  return `<section class="subtasks" id="subtask-panel"><div class="timeline-head"><div><h3>${dependencies.length ? 'Subtasks & dependencies' : 'Subtasks'}</h3><small>${children.length || !dependencies.length ? `${done} of ${children.length} subtasks completed` : `${dependencies.length} linked ${dependencies.length === 1 ? 'dependency' : 'dependencies'}`}</small></div><button type="button" class="button secondary" data-action="add-subtask">${icon('plus')} Add subtask</button></div>
+  return `<section class="subtasks" id="subtask-panel"><div class="timeline-head"><div><h3>${item.parent_id && !children.length ? 'Dependencies' : dependencies.length ? 'Subtasks & dependencies' : 'Subtasks'}</h3><small>${children.length || !dependencies.length ? `${done} of ${children.length} subtasks completed` : `${dependencies.length} linked ${dependencies.length === 1 ? 'dependency' : 'dependencies'}`}</small></div>${item.parent_id ? '' : `<button type="button" class="button secondary" data-action="add-subtask">${icon('plus')} Add subtask</button>`}</div>
     ${children.length ? `${dependencies.length ? '<h4 class="relation-heading">Child subtasks</h4>' : ''}<progress value="${done}" max="${children.length}" aria-label="Subtask completion"></progress>` : `<p class="hint">${dependencies.length ? 'No child subtasks. The items selected under Depends on are listed below.' : 'Break this item into work that can be assigned and tracked separately.'}</p>`}
     <div class="subtask-list">${children.map(child => {
       const waiting = (child.dependencyIds || []).map(id => children.find(candidate => candidate.id === id)).filter(dependency => dependency && dependency.status !== 'Done')
@@ -490,6 +491,7 @@ function subtaskPanel(item) {
 }
 
 async function editSubtask(parent, id, relation = 'child') {
+  if (!id && parent.parent_id) return notify('Subtasks cannot contain other subtasks. Add it to the parent work item instead.')
   const dialog = $('#item-dialog')
   try {
     const child = id ? await api(`/api/items/${id}`) : { parent_id: parent.id, project: parent.project, type: 'Task', status: 'To do', priority: 'Medium', dependencyIds: [] }

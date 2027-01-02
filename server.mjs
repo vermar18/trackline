@@ -81,6 +81,10 @@ export function requireResolution(status, resolution) {
   }
 }
 
+export function requireTopLevelParent(parent) {
+  if (parent.parent_id != null) bad('Subtasks cannot contain other subtasks. Choose a top-level work item as the parent.')
+}
+
 export async function requireSubtasksDone(connection, id, previousStatus, nextStatus) {
   if (nextStatus !== 'In review' || previousStatus === 'In review') return
   const pending = await connection.query("SELECT id FROM items WHERE parent_id=? AND status<>'Done' ORDER BY id FOR UPDATE", [id])
@@ -449,6 +453,7 @@ export function createRequestHandler(db, { origin, clock = () => new Date() } = 
           if (value.parentId != null) {
             if (!Number.isSafeInteger(value.parentId) || value.parentId < 1 || value.parentId > 4294967295) bad('Choose a valid parent item.')
             const parent = await get(connection, value.parentId, true)
+            requireTopLevelParent(parent)
             item.parent_id = parent.id
             item.project = parent.project
           }
